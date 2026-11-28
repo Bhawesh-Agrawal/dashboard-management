@@ -1744,3 +1744,35 @@ Route (app)
   - `vitest run`: `Test Files  78 passed (78)`, `Tests  397 passed (397)`
 - `NODE_OPTIONS="--max-old-space-size=4096" npm run build`:
   - `next build` (Turbopack): exited `0`, 21/21 static pages generated, including `/ask`, `/api/assistant/stream`, `/api/assistant/proposals/[id]/confirm`, and `/api/assistant/proposals/[id]/dismiss`.
+
+---
+
+# Phase 11 — Ticket Wallet (PDF Text Extraction + AI Parsing)
+
+**Branch:** `phase-11-tickets` (branched from `master` `4daad36`, which already contains Phase 10 AI client v2 in `src/lib/ai/openrouter.ts`).
+**Pending Migration (NOT applied):** `prisma/migrations/20261128010000_add_ticket_wallet/migration.sql` (additive only).
+
+| Item | Status | Commit | Key Files | Not Verified |
+|---|---|---|---|---|
+| 1. Audit & Reuse Plan | DONE | `28d5d1f` | `docs/TICKETS_AUDIT.md` | — |
+| 2. Data Model (Additive) | DONE | `7c216f8` | `prisma/schema.prisma`, `prisma/migrations/20261128010000_add_ticket_wallet/migration.sql`, `src/app/api/cron/daily-diagnostics/route.ts` | Migration not applied against live Postgres |
+| 3. File Storage & Upload/Download Routes | DONE | `734a3af` | `src/features/tickets/lib/file-validation.ts`, `src/app/api/tickets/upload/route.ts`, `src/app/api/tickets/[id]/file/route.ts` | Live DB persistence & ETag caching in browser |
+| 4. Airport Lookup & Timezone Helpers | DONE | `4a92629` | `src/features/tickets/lib/airports.ts`, `src/features/tickets/lib/tz.ts`, `src/app/(app)/settings/page.tsx` | — |
+| 5. PDF Text Extraction (`pdfjs-dist`) | DONE | `9adacdf` | `src/features/tickets/lib/pdf-text.ts` | Real airline PDF corpus in CI |
+| 6. Deterministic PII Redaction | DONE | `bda497f` | `src/features/tickets/lib/redact.ts` | — |
+| 7. AI Extraction, Grounding & Enrichment | DONE | `bcfe5a2` | `src/features/tickets/lib/extract.ts` | Live OpenRouter API call (tested with injected fake) |
+| 8. AI Consent Dialog & Settings Toggle | DONE | `9ace7ef` | `src/features/tickets/lib/consent-actions.ts`, `src/features/tickets/components/ticket-ai-consent-dialog.tsx`, `src/features/settings/components/ai-provider-settings.tsx` | Live UI interaction in browser |
+| 9. Conflict Detection, Parse API & `/trips/new` | DONE | `4f0bd50` | `src/features/tickets/lib/conflicts.ts`, `src/features/tickets/lib/conflict-actions.ts`, `src/app/api/tickets/parse/route.ts`, `src/features/tickets/components/trip-review-client.tsx`, `src/app/(app)/trips/new/page.tsx` | Live browser upload & review flow |
+| 10. Transactional Save, CRUD & Calendar Link | DONE | `272041a` | `src/features/tickets/lib/trip-actions.ts`, `src/features/tickets/components/trip-review-client.tsx`, `src/features/calendar/components/calendar-view.tsx` | Live Postgres transaction |
+| 11. Travel Reminders & Quiet-Hours Exception | DONE | `92c4add` | `src/features/notifications/lib/scheduler.ts`, `src/features/notifications/lib/engine.ts`, `src/features/notifications/components/notification-type-toggles.tsx`, `src/features/notifications/components/notification-reason-banner.tsx`, `src/features/tickets/lib/__tests__/travel-reminders.test.ts`, `docs/NOTIFICATIONS_AUDIT.md` | Live Web Push delivery |
+| 12. `/today` Card, `/trips`, `/trips/[id]`, `/trips/next` & `/more` | DONE | `4bae6f9` | `src/features/tickets/lib/queries.ts`, `src/features/tickets/components/next-trip-card.tsx`, `src/app/(app)/today/page.tsx`, `src/features/dashboard/components/today-page-client.tsx`, `src/features/dashboard/components/today-dashboard.tsx`, `src/app/(app)/more/page.tsx`, `src/app/(app)/trips/page.tsx`, `src/app/(app)/trips/next/page.tsx`, `src/app/(app)/trips/[id]/page.tsx`, `src/features/tickets/components/trip-detail-client.tsx`, `public/manifest.json` | Live mobile rendering |
+| 13. Fullscreen Ticket Viewer & Offline Cache | DONE | `6081283` | `src/features/tickets/components/fullscreen-ticket-viewer.tsx`, `src/app/(app)/trips/[id]/ticket/page.tsx` | Screen Wake Lock & offline airplane-mode reload on device |
+| 14. Web Share Target for PDFs & Images | DONE | `845e1f1` | `public/manifest.json`, `public/sw.js`, `docs/PWA.md` | Android Chrome share-sheet invocation |
+| 15. `get_trips` Assistant Tool | DONE | `a1f8c2e` | `src/features/assistant/tools/read-academic.ts`, `src/features/assistant/tools/registry.ts` | Live assistant tool-calling turn |
+| 16. Deferred Google Calendar Travel Sync Doc | DONE | (in Item 18 commit) | `docs/TICKETS.md`, `docs/TICKETS_AUDIT.md` | Outbound Google Calendar sync intentionally deferred behind feature flag |
+| 17. Ticket Pipeline Tests & UI Palette Guard | DONE | (in Item 17 commit) | `src/features/tickets/lib/__tests__/tickets-pipeline.test.ts`, `src/lib/__tests__/ui-palette-guard.test.ts` | — |
+| 18. Docs, Final Build & `CHANGES.md` | DONE | (in Item 18 commit) | `docs/TICKETS.md`, `docs/TEST_PLAN.md`, `CHANGES.md` | — |
+
+**Final Verification:**
+- `npm run test:ci`: `tsc --noEmit && npm run lint && vitest run` — **80 test files, 404 tests passed**.
+- `npm run build`: Next.js 16.2.10 production build succeeded; new routes `/trips`, `/trips/new`, `/trips/next`, `/trips/[id]`, `/trips/[id]/ticket`, `/api/tickets/upload`, `/api/tickets/parse`, `/api/tickets/[id]/file`.

@@ -161,3 +161,9 @@ Re-running any of the commands above for the same local date must return `"sent"
    - Lower the daily token cap in `/settings` and verify hitting the cap returns a friendly message without calling OpenRouter.
    - Toggle `"Let the assistant read my DSA data"` off/on and verify DSA answers respect the setting.
    - Run **Summarize** on a saved link note and **Tidy minutes** on a meeting note; verify drafts/summaries validate cleanly.
+
+## Phase 11 — Ticket Wallet
+
+- `src/features/tickets/lib/__tests__/tickets-pipeline.test.ts`: PII redaction, airport/half-hour timezone conversion, PDF line reconstruction & scanned-PDF fallback, grounded AI extraction with injected `jsonCall`, magic-byte validation.
+- `src/features/tickets/lib/__tests__/travel-reminders.test.ts`: 12-tick scheduler simulation for `travel_checkin` and `travel_leave`, train/bus 45m buffer, quiet-hours flag propagation, and PNR-free notification payloads.
+- `src/lib/__tests__/ui-palette-guard.test.ts`: Extended to `src/features/tickets/components`.

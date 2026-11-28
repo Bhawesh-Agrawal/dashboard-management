@@ -997,10 +997,17 @@ model UserDashboardPreference {
   hiddenWidgets   String[] @default([]) @map("hidden_widgets")     // Widget IDs the user hid
   accentColor        String?  @map("accent_color")                    // Hex color or null (default)
   themeMode          String   @default("light") @map("theme_mode")   // "light" | "dark" | "system"
-  assistantEnabled   Boolean  @default(true) @map("assistant_enabled")
-  assistantDsaAccess Boolean  @default(false) @map("assistant_dsa_access")
-  aiDailyTokenCap    Int      @default(200000) @map("ai_daily_token_cap")
-  createdAt          DateTime @default(now()) @map("created_at")
+  assistantEnabled          Boolean   @default(true) @map("assistant_enabled")
+  assistantDsaAccess        Boolean   @default(false) @map("assistant_dsa_access")
+  aiDailyTokenCap           Int       @default(200000) @map("ai_daily_token_cap")
+  ticketAiConsentAt         DateTime? @map("ticket_ai_consent_at")
+  ticketAiEnabled           Boolean   @default(true) @map("ticket_ai_enabled")
+  airportBufferMinutes      Int       @default(150) @map("airport_buffer_minutes")
+  travelToAirportMinutes    Int       @default(60) @map("travel_to_airport_minutes")
+  checkinReminderHours      Int       @default(24) @map("checkin_reminder_hours")
+  travelNotifications       Boolean   @default(true) @map("travel_notifications")
+  ignoreQuietHoursForTravel Boolean   @default(false) @map("ignore_quiet_hours_for_travel")
+  createdAt                 DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
 
   @@unique([userId])
@@ -1044,6 +1051,96 @@ model AiMessage {
   @@index([conversationId, createdAt])
   @@index([userId, createdAt])
   @@map("ai_messages")
+}
+
+// ─── Ticket Wallet (Phase 11) ────────────────────────────────────────────
+enum TripKind {
+  flight
+  train
+  bus
+  other
+}
+
+enum TripStatus {
+  active
+  cancelled
+}
+
+enum TripFileStatus {
+  pending
+  attached
+}
+
+model Trip {
+  id              String     @id @default(uuid())
+  userId          String     @map("user_id")
+  kind            TripKind   @default(flight)
+  title           String
+  bookingRef      String?    @map("booking_ref")
+  passengers      Json       @default("[]")
+  notes           String?
+  status          TripStatus @default(active)
+  clientRequestId String?    @map("client_request_id")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  segments TripSegment[]
+  files    TripFile[]
+
+  @@unique([userId, clientRequestId])
+  @@index([userId, status])
+  @@map("trips")
+}
+
+model TripSegment {
+  id              String   @id @default(uuid())
+  tripId          String   @map("trip_id")
+  userId          String   @map("user_id")
+  order           Int      @default(0)
+  carrier         String   @default("")
+  number          String   @default("")
+  originCode      String   @default("") @map("origin_code")
+  originName      String   @default("") @map("origin_name")
+  originCity      String   @default("") @map("origin_city")
+  destCode        String   @default("") @map("dest_code")
+  destName        String   @default("") @map("dest_name")
+  destCity        String   @default("") @map("dest_city")
+  departAt        DateTime @map("depart_at")
+  arriveAt        DateTime @map("arrive_at")
+  departTz        String   @map("depart_tz")
+  arriveTz        String   @map("arrive_tz")
+  terminalDep     String?  @map("terminal_dep")
+  gateDep         String?  @map("gate_dep")
+  terminalArr     String?  @map("terminal_arr")
+  seat            String?
+  cabin           String?
+  baggage         String?
+  calendarEventId String?  @map("calendar_event_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([userId, departAt])
+  @@index([tripId])
+  @@map("trip_segments")
+}
+
+model TripFile {
+  id        String         @id @default(uuid())
+  tripId    String?        @map("trip_id")
+  userId    String         @map("user_id")
+  fileName  String         @map("file_name")
+  mime      String
+  size      Int
+  bytes     Bytes
+  status    TripFileStatus @default(pending)
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  trip Trip? @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId])
+  @@index([userId, status, createdAt])
+  @@map("trip_files")
 }
 
 // ═════════════════════════════════════════════════════════════

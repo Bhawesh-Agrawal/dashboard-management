@@ -105,11 +105,16 @@ export async function GET(request: Request) {
       where: { sentAt: { lt: cutoff } },
     });
     const purgedConversations = await purgeOldConversationsAllUsers();
+    const pendingFileCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const cleanedPendingFiles = await prisma.tripFile.deleteMany({
+      where: { status: "pending", createdAt: { lt: pendingFileCutoff } },
+    });
     deletedSentNotifications = cleaned.count;
     results["cleanup"] = {
       ok: true,
       deletedSentNotifications: cleaned.count,
       purgedConversations,
+      deletedPendingTripFiles: cleanedPendingFiles.count,
       cutoff: cutoff.toISOString(),
     };
   } catch (err) {

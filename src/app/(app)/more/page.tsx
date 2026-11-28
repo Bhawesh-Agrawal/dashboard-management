@@ -9,6 +9,7 @@ import {
   Newspaper,
   Search,
   MessageSquare,
+  Plane,
 } from "lucide-react";
 import { logout } from "@/features/auth/lib/actions";
 
@@ -28,6 +29,7 @@ const moreSections = [
     items: [
       { label: "Search", href: "/search", icon: Search },
       { label: "Ask", href: "/ask", icon: MessageSquare },
+      { label: "Trips & Tickets", href: "/trips", icon: Plane },
       { label: "Projects", href: "/projects", icon: Briefcase },
       { label: "Routines", href: "/routines", icon: Repeat },
     ],

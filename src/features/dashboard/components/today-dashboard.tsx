@@ -19,6 +19,8 @@ import {
   BriefTodayCard,
   type BriefTodaySummary,
 } from "@/features/briefs/components/brief-today-card";
+import { NextTripCard } from "@/features/tickets/components/next-trip-card";
+import type { NextTripSummary } from "@/features/tickets/lib/queries";
 import dynamic from "next/dynamic";
 import { resolveLayout, type WidgetId } from "../lib/widget-registry";
 import type { DashboardData } from "@/types";
@@ -42,6 +44,7 @@ export function TodayDashboard({
   dsaSummary,
   briefSummary,
   todayAcademicLines,
+  nextTrip = null,
 }: {
   data: DashboardData;
   widgetOrder: string[];
@@ -50,6 +53,7 @@ export function TodayDashboard({
   dsaSummary?: DsaDueSummary | null;
   briefSummary?: BriefTodaySummary | null;
   todayAcademicLines?: string[];
+  nextTrip?: NextTripSummary | null;
 }) {
   const [layout, setLayout] = useState(() => resolveLayout(widgetOrder));
   const today = new Date();
@@ -160,6 +164,7 @@ export function TodayDashboard({
           Ask about today
         </Link>
       </div>
+      <NextTripCard nextTrip={nextTrip} />
       <BriefTodayCard summary={briefSummary} />
       {data.hasCurrentSemester === false && data.upcomingSemester && !data.upcomingSemester.hasTimetable ? (
         <div className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">

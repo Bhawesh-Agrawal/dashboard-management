@@ -17,6 +17,7 @@ import {
   addDaysToDateStr,
   buildTodayAcademicLines,
 } from "@/features/dashboard/lib/today-academic";
+import { getNextUpcomingTrip, type NextTripSummary } from "@/features/tickets/lib/queries";
 
 export const revalidate = 0;
 
@@ -24,6 +25,7 @@ export default async function TodayPage() {
   let dsaSummary = null;
   let briefSummary: BriefTodaySummary | null = null;
   let todayAcademicLines: string[] = [];
+  let nextTrip: NextTripSummary | null = null;
   try {
     const userId = await getCurrentUserId();
     const now = getNow();
@@ -31,7 +33,7 @@ export default async function TodayPage() {
     const todayStr = getTodayInTimezone(tz, now);
     const tomorrowStr = addDaysToDateStr(todayStr, 1);
 
-    const [dsa, briefs, academicEntries, semesters] = await Promise.all([
+    const [dsa, briefs, academicEntries, semesters, upcomingTrip] = await Promise.all([
       getDsaDueSummary(userId, now),
       getLatestDailyBriefs(userId),
       getAcademicEntriesForRange(userId, todayStr, tomorrowStr),
@@ -40,7 +42,9 @@ export default async function TodayPage() {
         select: { id: true, name: true, startDate: true, endDate: true },
         orderBy: { startDate: "asc" },
       }),
+      getNextUpcomingTrip(userId, now, 7).catch(() => null),
     ]);
+    nextTrip = upcomingTrip;
 
     const activeSem = semesters.find((s) => semesterStatus(s, todayStr) === "active");
     const upcomingSem = !activeSem
@@ -100,6 +104,7 @@ export default async function TodayPage() {
         dsaSummary={dsaSummary}
         briefSummary={briefSummary}
         todayAcademicLines={todayAcademicLines}
+        nextTrip={nextTrip}
       />
     </div>
   );

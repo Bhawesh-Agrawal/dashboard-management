@@ -104,6 +104,13 @@
       "description": "Log a DSA problem attempt",
       "url": "/dsa/log",
       "icons": [{ "src": "/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Next Ticket",
+      "short_name": "Ticket",
+      "description": "Open your next upcoming travel ticket",
+      "url": "/trips/next",
+      "icons": [{ "src": "/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ],
   "screenshots": [],

@@ -6,6 +6,7 @@ import {
   getCoursesTool,
   getScheduleTool,
   getTodayOverviewTool,
+  getTripsTool,
 } from "./read-academic";
 import {
   getDsaSummaryTool,
@@ -34,6 +35,7 @@ export function getRegisteredTools(options: { dsaEnabled: boolean }): AnyAssista
     getAttendanceTool,
     getCoursesTool,
     getAcademicCalendarTool,
+    getTripsTool,
     listTasksTool,
     listDeadlinesTool,
     searchNotesTool,

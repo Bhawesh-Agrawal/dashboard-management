@@ -576,3 +576,76 @@ export const getAcademicCalendarTool: AssistantTool<z.infer<typeof academicRange
     };
   },
 };
+
+const getTripsSchema = z.object({
+  range: z.enum(["upcoming", "past", "all"]).default("upcoming"),
+  includeBookingRef: z.boolean().default(false),
+});
+
+export const getTripsTool: AssistantTool<z.infer<typeof getTripsSchema>> = {
+  name: "get_trips",
+  description:
+    "Get the user's saved travel trips (flights, trains, buses) and segments. Omits booking references unless includeBookingRef is explicitly requested.",
+  inputSchema: getTripsSchema,
+  parameters: {
+    type: "object",
+    properties: {
+      range: { type: "string", enum: ["upcoming", "past", "all"] },
+      includeBookingRef: { type: "boolean" },
+    },
+  },
+  async execute(userId, input) {
+    const now = new Date();
+    const trips = await prisma.trip.findMany({
+      where: {
+        userId,
+        status: "active",
+      },
+      include: {
+        segments: {
+          orderBy: { order: "asc" },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+    });
+
+    const filtered = trips.filter((t) => {
+      if (input.range === "all") return true;
+      const hasUpcoming = t.segments.some((s) => s.arriveAt >= now);
+      return input.range === "upcoming" ? hasUpcoming : !hasUpcoming;
+    });
+
+    return {
+      data: {
+        trips: filtered.map((t) => ({
+          id: t.id,
+          kind: t.kind,
+          title: t.title,
+          ...(input.includeBookingRef && t.bookingRef ? { bookingRef: t.bookingRef } : {}),
+          segments: t.segments.map((s) => ({
+            carrier: s.carrier,
+            number: s.number,
+            originCode: s.originCode,
+            originCity: s.originCity,
+            destCode: s.destCode,
+            destCity: s.destCity,
+            departAt: s.departAt.toISOString(),
+            departTz: s.departTz,
+            arriveAt: s.arriveAt.toISOString(),
+            arriveTz: s.arriveTz,
+            terminalDep: s.terminalDep,
+            gateDep: s.gateDep,
+            seat: s.seat,
+          })),
+        })),
+      },
+      sources: filtered.slice(0, 5).map((t) => ({
+        type: "event" as const,
+        id: t.id,
+        title: t.title,
+        href: `/trips/${t.id}`,
+      })),
+    };
+  },
+};

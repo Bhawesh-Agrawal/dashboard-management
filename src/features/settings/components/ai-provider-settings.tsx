@@ -9,6 +9,10 @@ import {
   testAiConnectionAction,
   updateAiSettingsAction,
 } from "@/features/assistant/lib/conversation-actions";
+import {
+  getTicketAiConsentAction,
+  setTicketAiEnabledAction,
+} from "@/features/tickets/lib/consent-actions";
 
 export function AIProviderSettings() {
   const [status, setStatus] = useState<{
@@ -20,6 +24,7 @@ export function AIProviderSettings() {
 
   const [assistantEnabled, setAssistantEnabled] = useState(true);
   const [assistantDsaAccess, setAssistantDsaAccess] = useState(false);
+  const [ticketAiEnabled, setTicketAiEnabled] = useState(false);
   const [dailyCap, setDailyCap] = useState(200000);
   const [usageToday, setUsageToday] = useState({ requestsToday: 0, tokensToday: 0 });
   const [confirmClear, setConfirmClear] = useState(false);
@@ -34,6 +39,11 @@ export function AIProviderSettings() {
           requestsToday: res.usage.requestsToday,
           tokensToday: res.usage.tokensToday,
         });
+      })
+      .catch(() => {});
+    void getTicketAiConsentAction()
+      .then((res) => {
+        setTicketAiEnabled(res.ticketAiEnabled);
       })
       .catch(() => {});
   }, []);
@@ -102,6 +112,35 @@ export function AIProviderSettings() {
             type="checkbox"
             checked={assistantDsaAccess}
             onChange={(e) => void handleSavePrefs({ assistantDsaAccess: e.target.checked })}
+            className="h-5 w-5 accent-primary"
+          />
+        </label>
+
+        <label className="flex min-h-[44px] items-center justify-between gap-3 border-t border-border pt-3">
+          <div>
+            <p className="text-sm font-medium text-foreground">
+              Use AI to read uploaded tickets
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Sends redacted ticket text (emails, phone numbers, and long numbers masked) to OpenRouter for parsing.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={ticketAiEnabled}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setTicketAiEnabled(checked);
+              void setTicketAiEnabledAction(checked)
+                .then((res) => {
+                  setTicketAiEnabled(res.ticketAiEnabled);
+                  toast.success("Ticket AI preference saved");
+                })
+                .catch(() => {
+                  setTicketAiEnabled(!checked);
+                  toast.error("Failed to save Ticket AI preference");
+                });
+            }}
             className="h-5 w-5 accent-primary"
           />
         </label>

@@ -72,6 +72,65 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
+  // Handle Web Share Target POST (files + text/url)
+  if (
+    url.origin === location.origin &&
+    url.pathname === "/capture/share" &&
+    request.method === "POST"
+  ) {
+    event.respondWith(
+      (async () => {
+        try {
+          const formData = await request.formData();
+          const files = formData.getAll("files");
+          const firstFile = files.find(
+            (f) => f && typeof f === "object" && "size" in f && f.size > 0
+          );
+
+          if (firstFile) {
+            const uploadForm = new FormData();
+            uploadForm.append("file", firstFile);
+            const uploadRes = await fetch("/api/tickets/upload", {
+              method: "POST",
+              credentials: "include",
+              body: uploadForm,
+            });
+            if (uploadRes.status === 401) {
+              return Response.redirect(
+                `/login?returnUrl=${encodeURIComponent("/trips/new")}`,
+                303
+              );
+            }
+            if (uploadRes.ok) {
+              const data = await uploadRes.json();
+              if (data && data.fileId) {
+                return Response.redirect(
+                  `/trips/new?fileId=${encodeURIComponent(data.fileId)}`,
+                  303
+                );
+              }
+            }
+            return Response.redirect("/trips/new?shareError=upload_failed", 303);
+          }
+
+          // Text / URL share fallback -> redirect to existing GET /capture/share
+          const params = new URLSearchParams();
+          const title = formData.get("title");
+          const text = formData.get("text");
+          const sharedUrl = formData.get("url");
+          if (typeof title === "string" && title) params.set("title", title);
+          if (typeof text === "string" && text) params.set("text", text);
+          if (typeof sharedUrl === "string" && sharedUrl) params.set("url", sharedUrl);
+          const qs = params.toString();
+          return Response.redirect(qs ? `/capture/share?${qs}` : "/capture/share", 303);
+        } catch {
+          return Response.redirect("/capture/share", 303);
+        }
+      })()
+    );
+    return;
+  }
+
   // Skip non-GET requests
   if (request.method !== "GET") return;
 

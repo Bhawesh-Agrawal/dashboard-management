@@ -68,12 +68,18 @@
   "categories": ["education", "productivity"],
   "share_target": {
     "action": "/capture/share",
-    "method": "GET",
-    "enctype": "application/x-www-form-urlencoded",
+    "method": "POST",
+    "enctype": "multipart/form-data",
     "params": {
       "title": "title",
       "text": "text",
-      "url": "url"
+      "url": "url",
+      "files": [
+        {
+          "name": "files",
+          "accept": ["application/pdf", ".pdf", "image/png", "image/jpeg", "image/webp"]
+        }
+      ]
     }
   },
   "shortcuts": [

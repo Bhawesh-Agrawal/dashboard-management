@@ -3,7 +3,7 @@ import {
   ExtractActionItemsSchema,
   LinkSummarySchema,
   TidyMinutesSchema,
-} from "../notes-ai-actions";
+} from "../notes-ai-schemas";
 
 const mocks = vi.hoisted(() => ({
   getCurrentUserId: vi.fn(),

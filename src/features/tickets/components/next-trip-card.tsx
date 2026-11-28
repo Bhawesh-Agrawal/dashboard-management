@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
-import { Plane, Ticket, Plus } from "lucide-react";
+import { Plane, Ticket } from "lucide-react";
 import type { NextTripSummary } from "@/features/tickets/lib/queries";
 import { saveDocumentOffline, isDocumentCached } from "@/lib/pdf/offline-cache";
 
@@ -35,30 +35,7 @@ export function NextTripCard({ nextTrip }: { nextTrip: NextTripSummary | null })
   }, [nextTrip?.fileId]);
 
   if (!nextTrip) {
-    return (
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="rounded-lg bg-primary/10 p-2 text-primary shrink-0">
-            <Plane className="h-4 w-4" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-foreground">No upcoming trips</p>
-            <p className="text-xs text-muted-foreground truncate">
-              Upload a flight, train, or bus ticket for offline access
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Link
-            href="/trips/new"
-            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add ticket
-          </Link>
-        </div>
-      </div>
-    );
+    return null;
   }
 
   const seg = nextTrip.segment;

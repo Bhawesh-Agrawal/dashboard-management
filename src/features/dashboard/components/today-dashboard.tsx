@@ -16,9 +16,9 @@ import { TodayClassesCard } from "@/features/attendance/components/today-classes
 import { DsaTodayCard } from "@/features/dsa/components/dsa-today-card";
 import type { DsaDueSummary } from "@/features/dsa/lib/summary";
 import {
-  BriefTodayCard,
-  type BriefTodaySummary,
-} from "@/features/briefs/components/brief-today-card";
+  WeatherTodayCard,
+  type TodayWeatherSummary,
+} from "@/features/dashboard/components/weather-today-card";
 import { NextTripCard } from "@/features/tickets/components/next-trip-card";
 import type { NextTripSummary } from "@/features/tickets/lib/queries";
 import dynamic from "next/dynamic";
@@ -42,7 +42,7 @@ export function TodayDashboard({
   hiddenWidgets,
   userId,
   dsaSummary,
-  briefSummary,
+  weatherSummary = null,
   todayAcademicLines,
   nextTrip = null,
 }: {
@@ -51,7 +51,7 @@ export function TodayDashboard({
   hiddenWidgets: string[];
   userId: string;
   dsaSummary?: DsaDueSummary | null;
-  briefSummary?: BriefTodaySummary | null;
+  weatherSummary?: TodayWeatherSummary | null;
   todayAcademicLines?: string[];
   nextTrip?: NextTripSummary | null;
 }) {
@@ -165,7 +165,7 @@ export function TodayDashboard({
         </Link>
       </div>
       <NextTripCard nextTrip={nextTrip} />
-      <BriefTodayCard summary={briefSummary} />
+      <WeatherTodayCard weather={weatherSummary} />
       {data.hasCurrentSemester === false && data.upcomingSemester && !data.upcomingSemester.hasTimetable ? (
         <div className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <span className="text-foreground">

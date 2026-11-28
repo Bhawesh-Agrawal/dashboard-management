@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -130,6 +130,23 @@ export function TripReviewClient({
       : `${Date.now()}-${Math.random().toString(36).slice(2)}`
   );
   const [saving, startSaving] = useTransition();
+  const initialParsedRef = useRef(false);
+
+  useEffect(() => {
+    if (initialParsedRef.current || !initialFile) return;
+    initialParsedRef.current = true;
+    if (initialFile.mimeType !== "application/pdf") {
+      setManualReason("image_attachment");
+      return;
+    }
+    if (!consentEnabled) {
+      setPendingParseFileId(initialFile.id);
+      setShowConsentDialog(true);
+    } else {
+      void runParse(initialFile.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function applyExtraction(ext: TicketExtractionResult, nextConflicts: TripConflict[]) {
     setKind(ext.kind);
@@ -218,11 +235,12 @@ export function TripReviewClient({
         toast.error(data?.error || "Failed to upload ticket file");
         return;
       }
+      const uploadedMime: string = data.mime || data.mimeType || file.type || "";
       setFileId(data.fileId);
-      setFileName(data.fileName);
-      setFileMime(data.mimeType);
+      setFileName(data.fileName || file.name);
+      setFileMime(uploadedMime);
 
-      if (data.mimeType !== "application/pdf") {
+      if (uploadedMime !== "application/pdf") {
         setManualReason("image_attachment");
         toast.info("Image attached. Enter trip details below.");
         return;

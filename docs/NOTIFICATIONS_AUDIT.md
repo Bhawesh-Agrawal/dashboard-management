@@ -103,3 +103,11 @@ Generated from the codebase prior to Phase 4 refactoring. Every finding cites ex
 - **Types:** `morning_brief` (default `07:00`), `midday_brief` (optional, default off, default `13:00`), `evening_brief` (default `20:30`).
 - **Payload mapping:** `title = payload.headline?.text` (fallback `"Morning Brief"` / `"Midday Brief"` / `"Evening Brief"`), `body = payload.summary || payload.pushSummary` (trimmed to 180 chars), `url = "/brief"`.
 - **Dedup keys:** `morning_brief:daily:<YYYY-MM-DD>`, `midday_brief:daily:<YYYY-MM-DD>`, `evening_brief:daily:<YYYY-MM-DD>`.
+
+## 8. Travel Reminders (`travel_checkin` & `travel_leave`)
+
+- **Eligible segments:** `TripSegment` rows belonging to `Trip(status = "active")` owned by `userId`, departing within the lookahead window (`checkinReminderHours + 2h`).
+- **`travel_checkin`:** Fires at `departAt - checkinReminderHours` (default 24h) within a 15-minute window. Dedup key: `travel_checkin:${segment.id}:${YYYY-MM-DD}`.
+- **`travel_leave`:** Fires at `departAt - (airportBufferMinutes + travelToAirportMinutes)` for flights (default `120 + 45 = 165m`), or `departAt - (45 + min(travelToAirportMinutes, 30))` for trains/buses. Dedup key: `travel_leave:${segment.id}:${YYYY-MM-DD}`.
+- **Quiet Hours Exception:** Controlled by `UserDashboardPreference.ignoreQuietHoursForTravel` (default `true`).
+- **Privacy & Deep Link:** Notification titles and bodies never include `bookingRef` / PNR. Clicking opens `/trips/[tripId]/ticket`.

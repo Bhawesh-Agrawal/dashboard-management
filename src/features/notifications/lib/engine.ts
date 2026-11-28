@@ -277,7 +277,12 @@ export async function dispatchNotifications(
     // 2. Quiet-hours check
     const priority: NotificationPriority =
       (typePref?.priority as NotificationPriority) || DEFAULT_PRIORITY[candidate.type];
-    if (priority !== "critical") {
+    const isTravelType =
+      candidate.type === "travel_checkin" || candidate.type === "travel_leave";
+    const bypassQuiet = isTravelType
+      ? candidate.data?.ignoreQuietHours === true
+      : priority === "critical";
+    if (!bypassQuiet) {
       const tzPref = prefs.find((p) => p.timezone)?.timezone ?? DEFAULT_TIMEZONE;
       const quietStart =
         typePref?.quietHoursStart ??

@@ -20,7 +20,9 @@ export type NotificationType =
   | "calendar_event"
   | "morning_brief"
   | "midday_brief"
-  | "evening_brief";
+  | "evening_brief"
+  | "travel_checkin"
+  | "travel_leave";
 
 export type NotificationPriority = "critical" | "normal" | "low";
 
@@ -31,6 +33,8 @@ export const DEFAULT_ENABLED_TYPES: NotificationType[] = [
   "calendar_event",
   "morning_brief",
   "evening_brief",
+  "travel_checkin",
+  "travel_leave",
 ];
 
 export const DEFAULT_PRIORITY: Record<NotificationType, NotificationPriority> = {
@@ -41,6 +45,8 @@ export const DEFAULT_PRIORITY: Record<NotificationType, NotificationPriority> = 
   morning_brief: "normal",
   midday_brief: "normal",
   evening_brief: "normal",
+  travel_checkin: "normal",
+  travel_leave: "critical",
 };
 
 export const DEFAULT_CLASS_REMINDER_MINUTES = 10;
@@ -733,6 +739,46 @@ export async function runNotificationScheduler(
         }))
       );
     }
+
+    if (!only || only === "travel_checkin" || only === "travel_leave") {
+      let travelNotifications = true;
+      let ignoreQuietHoursForTravel = true;
+      let checkinHours = 24;
+      let airportBufferMinutes = 120;
+      let travelToAirportMinutes = 45;
+      try {
+        const travelPref = await prisma.userDashboardPreference.findUnique({
+          where: { userId },
+          select: {
+            travelNotifications: true,
+            ignoreQuietHoursForTravel: true,
+            checkinReminderHours: true,
+            airportBufferMinutes: true,
+            travelToAirportMinutes: true,
+          },
+        });
+        if (travelPref) {
+          travelNotifications = travelPref.travelNotifications;
+          ignoreQuietHoursForTravel = travelPref.ignoreQuietHoursForTravel;
+          checkinHours = travelPref.checkinReminderHours;
+          airportBufferMinutes = travelPref.airportBufferMinutes;
+          travelToAirportMinutes = travelPref.travelToAirportMinutes;
+        }
+      } catch {
+        // Fallback to defaults
+      }
+      const travelCands = await generateTravelReminderCandidates(userId, now, timezone, {
+        checkinHours,
+        airportBufferMinutes,
+        travelToAirportMinutes,
+        travelNotifications,
+        ignoreQuietHoursForTravel,
+        force,
+      });
+      candidates.push(
+        ...(only ? travelCands.filter((c) => c.type === only) : travelCands)
+      );
+    }
   }
 
   const result = await dispatchNotifications(candidates, {
@@ -741,4 +787,121 @@ export async function runNotificationScheduler(
   });
   await cleanupOldSentNotifications();
   return result;
+}
+
+/**
+ * 6. Travel check-in & leave-for-airport/station reminders.
+ * Never includes bookingRef in notification title or body.
+ */
+export async function generateTravelReminderCandidates(
+  userId: string,
+  now: Date,
+  timezone: string,
+  options?: {
+    checkinHours?: number;
+    airportBufferMinutes?: number;
+    travelToAirportMinutes?: number;
+    travelNotifications?: boolean;
+    ignoreQuietHoursForTravel?: boolean;
+    force?: boolean;
+  }
+): Promise<NotificationCandidate[]> {
+  if (options?.travelNotifications === false) return [];
+
+  const checkinHours = options?.checkinHours ?? 24;
+  const airportBufferMin = options?.airportBufferMinutes ?? 120;
+  const travelToAirportMin = options?.travelToAirportMinutes ?? 45;
+  const ignoreQuiet = options?.ignoreQuietHoursForTravel ?? true;
+  const horizon = new Date(now.getTime() + (checkinHours + 2) * 3_600_000);
+
+  let segments: Array<{
+    id: string;
+    tripId: string;
+    carrier: string;
+    number: string;
+    originCode: string;
+    originCity: string;
+    destCode: string;
+    destCity: string;
+    departAt: Date;
+    terminalDep: string | null;
+    trip: { id: string; kind: string; title: string };
+  }> = [];
+
+  try {
+    segments = await prisma.tripSegment.findMany({
+      where: {
+        userId,
+        trip: { status: "active" },
+        departAt: { gte: now, lte: horizon },
+      },
+      include: {
+        trip: { select: { id: true, kind: true, title: true } },
+      },
+    });
+  } catch {
+    return [];
+  }
+
+  const candidates: NotificationCandidate[] = [];
+  const windowMs = 15 * 60_000;
+
+  for (const seg of segments) {
+    const departDate = getLocalTimeParts(seg.departAt, timezone).dateOnly;
+    const route = `${seg.originCode || seg.originCity || "Origin"} → ${seg.destCode || seg.destCity || "Destination"}`;
+    const label = seg.number ? `${seg.number} (${route})` : route;
+    const url = `/trips/${seg.tripId}/ticket`;
+
+    // Check-in reminder
+    const checkinAtMs = seg.departAt.getTime() - checkinHours * 3_600_000;
+    if (
+      options?.force ||
+      (now.getTime() >= checkinAtMs && now.getTime() < checkinAtMs + windowMs)
+    ) {
+      candidates.push({
+        userId,
+        type: "travel_checkin",
+        entityId: seg.id,
+        occurrenceDate: departDate,
+        scheduledFor: new Date(checkinAtMs),
+        dedupKey: buildDedupKey("travel_checkin", seg.id, departDate),
+        title: `Check-in open: ${label}`,
+        body: `Your trip departs in ~${checkinHours}h. Tap to view your ticket.`,
+        url,
+        actions: [{ action: "view", title: "Open Ticket" }],
+        data: { ignoreQuietHours: ignoreQuiet },
+        requireInteraction: false,
+      });
+    }
+
+    // Leave for airport / station reminder
+    const isFlight = seg.trip.kind === "flight";
+    const bufferMin = isFlight
+      ? airportBufferMin + travelToAirportMin
+      : 45 + Math.min(travelToAirportMin, 30);
+    const leaveAtMs = seg.departAt.getTime() - bufferMin * 60_000;
+
+    if (
+      options?.force ||
+      (now.getTime() >= leaveAtMs && now.getTime() < leaveAtMs + windowMs)
+    ) {
+      const terminalNote = seg.terminalDep ? ` · Terminal ${seg.terminalDep}` : "";
+      candidates.push({
+        userId,
+        type: "travel_leave",
+        entityId: seg.id,
+        occurrenceDate: departDate,
+        scheduledFor: new Date(leaveAtMs),
+        dedupKey: buildDedupKey("travel_leave", seg.id, departDate),
+        title: isFlight ? `Time to leave for airport: ${label}` : `Time to leave: ${label}`,
+        body: `Departs in ${Math.round(bufferMin / 60 * 10) / 10}h${terminalNote}. Tap for your ticket.`,
+        url,
+        actions: [{ action: "view", title: "Open Ticket" }],
+        data: { ignoreQuietHours: ignoreQuiet },
+        requireInteraction: true,
+      });
+    }
+  }
+
+  return candidates;
 }

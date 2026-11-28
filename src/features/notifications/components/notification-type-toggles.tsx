@@ -16,7 +16,9 @@ type NotificationType =
   | "calendar_event"
   | "morning_brief"
   | "midday_brief"
-  | "evening_brief";
+  | "evening_brief"
+  | "travel_checkin"
+  | "travel_leave";
 
 type Priority = "critical" | "normal" | "low";
 
@@ -55,6 +57,18 @@ const NOTIFICATION_TYPES: {
     label: "Morning Brief",
     description: "Daily morning summary of classes, tasks, DSA, and weather",
     defaultPriority: "normal",
+  },
+  {
+    type: "travel_checkin",
+    label: "Travel Check-In",
+    description: "Reminder when check-in opens before a trip",
+    defaultPriority: "normal",
+  },
+  {
+    type: "travel_leave",
+    label: "Leave for Airport / Station",
+    description: "Alert when it is time to head out for your trip",
+    defaultPriority: "critical",
   },
   {
     type: "midday_brief",

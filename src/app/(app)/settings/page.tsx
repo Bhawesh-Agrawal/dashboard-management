@@ -155,6 +155,23 @@ export default async function SettingsPage() {
             <NotificationWeeklyStats />
           </div>
         </section>
+
+        {/* About & Attribution */}
+        <section className="border-t border-border pt-10">
+          <h2 className="page-heading text-lg mb-3">About</h2>
+          <p className="text-sm text-muted-foreground">
+            Airport codes and timezones powered by static{" "}
+            <a
+              href="https://ourairports.com/data/"
+              target="_blank"
+              rel="noreferrer"
+              className="underline hover:text-foreground"
+            >
+              OurAirports
+            </a>{" "}
+            data (Public Domain, CC0).
+          </p>
+        </section>
       </div>
     </div>
   );

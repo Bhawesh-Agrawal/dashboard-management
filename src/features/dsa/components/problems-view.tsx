@@ -13,6 +13,7 @@ import {
 } from "../lib/problem-filters";
 import { DSA_CLASSIFICATIONS, DSA_DIFFICULTIES, type DsaDifficultyValue } from "../lib/schemas";
 import { AttemptLogSheet, type AttemptSheetTarget } from "./attempt-log-sheet";
+import { AddProblemDialog } from "./add-problem-dialog";
 
 interface ProblemsViewProps {
   problems: ProblemListItem[];
@@ -37,6 +38,7 @@ export function ProblemsView({
 
   const [sheetTarget, setSheetTarget] = useState<AttemptSheetTarget | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
 
   const subtopicOptions = useMemo(() => {
     const set = new Set<string>();
@@ -76,15 +78,25 @@ export function ProblemsView({
     <div className="space-y-4">
       {/* Search + Filter Controls */}
       <div className="rounded-xl border border-border bg-card p-3 sm:p-4 space-y-3">
-        <div className="relative">
-          <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search problem title, subtopic, or tag..."
-            className="w-full min-h-[44px] rounded-lg border border-input bg-background pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-          />
+        <div className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1">
+            <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search problem title, subtopic, or tag..."
+              className="w-full min-h-[44px] rounded-lg border border-input bg-background pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+          <Button
+            type="button"
+            onClick={() => setAddOpen(true)}
+            className="min-h-[44px] shrink-0 gap-1.5"
+          >
+            <PlusCircle className="h-4 w-4" />
+            Add Problem
+          </Button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
@@ -272,6 +284,13 @@ export function ProblemsView({
         open={sheetOpen}
         onOpenChange={setSheetOpen}
         defaultDate={todayStr}
+      />
+
+      <AddProblemDialog
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        topics={topics}
+        defaultTopicId={defaultTopicId}
       />
     </div>
   );

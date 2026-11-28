@@ -73,12 +73,44 @@ async function handleUpsert(
             ? { completedAt: null }
             : {};
 
+      const taskUpdateData = {
+        ...(typeof taskData.title === "string" && taskData.title.length > 0
+          ? { title: taskData.title }
+          : {}),
+        notes: taskData.notes as string | undefined,
+        dueDate: taskData.dueDate ? new Date(taskData.dueDate as string) : undefined,
+        priority: taskData.priority as number | undefined,
+        status: taskData.status as "open" | "done" | undefined,
+        courseId: (taskData.courseId as string) ?? undefined,
+        projectId: (taskData.projectId as string) ?? undefined,
+        domainId,
+        starred: taskData.starred as boolean | undefined,
+        estimatedDuration: taskData.estimatedDuration as number | undefined,
+        sortPriority: taskData.sortPriority as number | undefined,
+        ...completedAtUpdate,
+      };
+
+      if (typeof taskData.title !== "string" || taskData.title.length === 0) {
+        const existing = await prisma.task.findFirst({
+          where: { id: id as string, userId },
+          select: { id: true },
+        });
+        if (!existing) {
+          return { updatedAt: now.toISOString() };
+        }
+        const updated = await prisma.task.update({
+          where: { id: id as string },
+          data: taskUpdateData,
+        });
+        return { updatedAt: updated.updatedAt.toISOString() };
+      }
+
       const task = await prisma.task.upsert({
         where: { id: id as string },
         create: {
           id: id as string,
           userId,
-          title: taskData.title as string,
+          title: taskData.title,
           notes: taskData.notes as string | undefined,
           dueDate: taskData.dueDate ? new Date(taskData.dueDate as string) : null,
           priority: (taskData.priority as number) ?? 2,
@@ -91,20 +123,7 @@ async function handleUpsert(
           sortPriority: taskData.sortPriority as number | undefined,
           ...completedAtUpdate,
         },
-        update: {
-          title: taskData.title as string,
-          notes: taskData.notes as string | undefined,
-          dueDate: taskData.dueDate ? new Date(taskData.dueDate as string) : undefined,
-          priority: taskData.priority as number | undefined,
-          status: taskData.status as "open" | "done" | undefined,
-          courseId: (taskData.courseId as string) ?? undefined,
-          projectId: (taskData.projectId as string) ?? undefined,
-          domainId,
-          starred: taskData.starred as boolean | undefined,
-          estimatedDuration: taskData.estimatedDuration as number | undefined,
-          sortPriority: taskData.sortPriority as number | undefined,
-          ...completedAtUpdate,
-        },
+        update: taskUpdateData,
       });
 
       return { updatedAt: task.updatedAt.toISOString() };

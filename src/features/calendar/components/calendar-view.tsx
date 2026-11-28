@@ -32,6 +32,7 @@ import { useIsMobile } from "@/lib/use-is-mobile";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { groupDayEvents } from "@/features/calendar/lib/calendar-selection";
 import { EventCreationDialog } from "./event-creation-dialog";
+import { getTripByCalendarEventIdAction } from "@/features/tickets/lib/trip-actions";
 import {
   getDocumentLibraryChoicesAction,
   getEventTravelMetadataAction,
@@ -993,6 +994,7 @@ function EventDetailModal({
   const [docChoices, setDocChoices] = useState<DocumentLibraryChoice[]>([]);
   const [travelLoaded, setTravelLoaded] = useState(false);
   const [savingTravel, setSavingTravel] = useState(false);
+  const [linkedTrip, setLinkedTrip] = useState<{ tripId: string; title: string } | null>(null);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -1006,11 +1008,13 @@ function EventDetailModal({
     void Promise.all([
       getEventTravelMetadataAction(event.id),
       getDocumentLibraryChoicesAction(),
-    ]).then(([meta, choices]) => {
+      getTripByCalendarEventIdAction(event.id).catch(() => null),
+    ]).then(([meta, choices, trip]) => {
       if (!active) return;
       setIsTravel(meta.isTravel);
       setSelectedNoteIds(meta.noteIds);
       setDocChoices(choices);
+      setLinkedTrip(trip);
       setTravelLoaded(true);
     });
     return () => {
@@ -1139,6 +1143,16 @@ function EventDetailModal({
                 className="h-4 w-4"
               />
             </label>
+
+            {linkedTrip && (
+              <Link
+                href={`/trips/${linkedTrip.tripId}/ticket`}
+                className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium text-primary hover:bg-muted transition-colors"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Open ticket
+              </Link>
+            )}
 
             {isTravel && docChoices.length > 0 && (
               <div className="space-y-1.5">

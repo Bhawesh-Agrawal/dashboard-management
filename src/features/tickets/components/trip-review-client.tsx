@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { TicketAiConsentDialog } from "./ticket-ai-consent-dialog";
 import { recordTicketAiConsentAction } from "@/features/tickets/lib/consent-actions";
 import { checkTripConflictsAction } from "@/features/tickets/lib/conflict-actions";
+import { saveTripAction } from "@/features/tickets/lib/trip-actions";
 import type { TripConflict } from "@/features/tickets/lib/conflicts";
 import type { TicketExtractionResult } from "@/features/tickets/lib/extract";
 
@@ -299,14 +300,9 @@ export function TripReviewClient({
       return;
     }
 
-    if (!onSaveTrip) {
-      toast.info("Save handler is not wired yet.");
-      return;
-    }
-
     startSaving(async () => {
       try {
-        const res = await onSaveTrip({
+        const payload: SaveTripPayload = {
           clientRequestId,
           fileId,
           kind,
@@ -321,7 +317,10 @@ export function TripReviewClient({
           checkinReminder,
           leaveReminder,
           segments,
-        });
+        };
+        const res = onSaveTrip
+          ? await onSaveTrip(payload)
+          : await saveTripAction(payload);
         toast.success("Trip saved to calendar & wallet");
         router.push(`/trips/${res.tripId}`);
       } catch {

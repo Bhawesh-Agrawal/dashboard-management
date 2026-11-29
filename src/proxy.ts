@@ -1,6 +1,11 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { buildLoginRedirectUrl } from "@/features/auth/lib/return-url";
+import {
+  extractSupabaseAccessToken,
+  verifySupabaseJwtLocally,
+  cacheVerifiedToken,
+} from "@/lib/auth-jwt";
 
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -26,38 +31,51 @@ export async function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.delete("x-user-id");
 
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll();
-        },
-        setAll(cookiesToSet, headers) {
-          cookiesToSet.forEach(({ name, value }) =>
-            request.cookies.set(name, value)
-          );
-          supabaseResponse = NextResponse.next({
-            request: {
-              headers: requestHeaders,
-            },
-          });
-          cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
-          );
-          Object.entries(headers).forEach(([key, value]) =>
-            supabaseResponse.headers.set(key, value)
-          );
-        },
-      },
-    }
-  );
+  // 1. Try local JWT verification first (avoids Supabase Auth network round-trip)
+  const accessToken = extractSupabaseAccessToken(request.cookies.getAll());
+  const localJwt = await verifySupabaseJwtLocally(accessToken);
+  let user: { id: string } | null = localJwt ? { id: localJwt.userId } : null;
 
-  // Refresh the session and validate the user.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // 2. Fallback to Supabase Auth (handles token refresh or missing local verification config)
+  if (!user) {
+    const supabase = createServerClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+      {
+        cookies: {
+          getAll() {
+            return request.cookies.getAll();
+          },
+          setAll(cookiesToSet, headers) {
+            cookiesToSet.forEach(({ name, value }) =>
+              request.cookies.set(name, value)
+            );
+            supabaseResponse = NextResponse.next({
+              request: {
+                headers: requestHeaders,
+              },
+            });
+            cookiesToSet.forEach(({ name, value, options }) =>
+              supabaseResponse.cookies.set(name, value, options)
+            );
+            Object.entries(headers).forEach(([key, value]) =>
+              supabaseResponse.headers.set(key, value)
+            );
+          },
+        },
+      }
+    );
+
+    const {
+      data: { user: fetchedUser },
+    } = await supabase.auth.getUser();
+    if (fetchedUser?.id) {
+      user = { id: fetchedUser.id };
+      if (accessToken) {
+        await cacheVerifiedToken(accessToken, fetchedUser.id);
+      }
+    }
+  }
 
   // Allow access to auth routes
   if (

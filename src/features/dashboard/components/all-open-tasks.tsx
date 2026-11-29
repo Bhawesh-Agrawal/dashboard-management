@@ -45,6 +45,7 @@ export function AllOpenTasks({ tasks }: { tasks: TaskWithCourse[] }) {
         <p className="section-label">ALL OPEN TASKS · {optimisticTasks.filter(t => t.status === "open").length}</p>
         <Link
           href="/tasks"
+          prefetch={false}
           className="text-xs text-muted-foreground hover:text-foreground transition-colors"
         >
           View all

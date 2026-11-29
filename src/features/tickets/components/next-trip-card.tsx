@@ -82,6 +82,7 @@ export function NextTripCard({ nextTrip }: { nextTrip: NextTripSummary | null })
       <div className="flex flex-wrap items-center gap-2">
         <Link
           href={`/trips/${nextTrip.tripId}/ticket`}
+          prefetch={false}
           className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity"
         >
           <Ticket className="h-3.5 w-3.5" />
@@ -89,12 +90,14 @@ export function NextTripCard({ nextTrip }: { nextTrip: NextTripSummary | null })
         </Link>
         <Link
           href={`/trips/${nextTrip.tripId}`}
+          prefetch={false}
           className="min-h-[44px] inline-flex items-center rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors"
         >
           Trip details
         </Link>
         <Link
           href="/trips"
+          prefetch={false}
           className="min-h-[44px] inline-flex items-center px-2 py-2 text-xs text-muted-foreground hover:text-foreground"
         >
           All trips

@@ -54,6 +54,7 @@ export function ReviewPreviewWidget({
         <p className="text-sm text-foreground/80 line-clamp-2 mb-3">{preview}</p>
         <Link
           href={`/reviews/${review.id}`}
+          prefetch={false}
           className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
         >
           Read Full Review

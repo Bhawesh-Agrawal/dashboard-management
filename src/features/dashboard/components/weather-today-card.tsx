@@ -36,6 +36,7 @@ export function WeatherTodayCard({
         </div>
         <Link
           href="/settings"
+          prefetch={false}
           className="min-h-[44px] inline-flex items-center text-xs font-medium text-primary hover:underline shrink-0"
         >
           Set city
@@ -57,6 +58,7 @@ export function WeatherTodayCard({
         </div>
         <Link
           href="/brief"
+          prefetch={false}
           className="text-xs text-primary hover:underline min-h-[44px] inline-flex items-center shrink-0"
         >
           Details

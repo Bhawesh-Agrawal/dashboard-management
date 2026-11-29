@@ -14,6 +14,7 @@ export function OngoingProjects({
         <p className="section-label">ONGOING PROJECTS</p>
         <Link
           href="/projects"
+          prefetch={false}
           className="text-xs text-muted-foreground hover:text-foreground transition-colors"
         >
           View all
@@ -24,6 +25,7 @@ export function OngoingProjects({
           <Link
             key={project.id}
             href={`/projects/${project.id}`}
+            prefetch={false}
             className="flex items-center gap-3 p-2 rounded-md hover:bg-accent/50 transition-colors -mx-2"
           >
             <span className="text-sm flex-1">{project.name}</span>

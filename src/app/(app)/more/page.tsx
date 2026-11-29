@@ -30,6 +30,7 @@ export default function MorePage() {
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch={false}
                   className="flex items-center gap-3 px-4 py-3 min-h-[44px] hover:bg-accent/50 transition-colors"
                 >
                   <item.icon className="h-4 w-4 text-muted-foreground shrink-0" />

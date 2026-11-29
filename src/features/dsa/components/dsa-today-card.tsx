@@ -18,6 +18,7 @@ export function DsaTodayCard({ summary }: { summary?: DsaDueSummary | null }) {
         </div>
         <Link
           href="/dsa"
+          prefetch={false}
           className="text-xs text-muted-foreground hover:text-foreground hover:underline"
         >
           Dashboard
@@ -46,12 +47,14 @@ export function DsaTodayCard({ summary }: { summary?: DsaDueSummary | null }) {
       <div className="flex flex-wrap gap-2">
         <Link
           href="/dsa/problems"
+          prefetch={false}
           className="flex-1 inline-flex items-center justify-center rounded-lg border border-border px-3 min-h-[44px] text-xs font-medium hover:bg-muted"
         >
           Log attempt
         </Link>
         <Link
           href="/dsa/revision"
+          prefetch={false}
           className="flex-1 inline-flex items-center justify-center rounded-lg bg-primary text-primary-foreground px-3 min-h-[44px] text-xs font-medium"
         >
           Open revision

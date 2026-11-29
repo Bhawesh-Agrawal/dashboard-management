@@ -167,12 +167,14 @@ export function TodayDashboard({
       <div className="flex items-center justify-end gap-2">
         <Link
           href="/trips/new"
+          prefetch={false}
           className="inline-flex min-h-[44px] items-center rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
         >
           Add ticket
         </Link>
         <Link
           href={`/ask?prompt=${encodeURIComponent("What does my day look like?")}`}
+          prefetch={false}
           className="inline-flex min-h-[44px] items-center rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
         >
           Ask about today

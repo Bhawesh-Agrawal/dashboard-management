@@ -22,6 +22,7 @@ export function BriefTodayCard({
         <h3 className="section-label">Daily Brief</h3>
         <Link
           href="/brief"
+          prefetch={false}
           className="text-xs text-primary hover:underline min-h-[44px] inline-flex items-center"
         >
           Open

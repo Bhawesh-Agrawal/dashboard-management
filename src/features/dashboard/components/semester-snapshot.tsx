@@ -13,6 +13,7 @@ export function SemesterSnapshot({
       <div className="space-y-2">
         <Link
           href="/semesters"
+          prefetch={false}
           className="flex items-baseline justify-between hover:bg-accent/50 -mx-2 px-2 py-1 rounded transition-colors"
         >
           <span className="text-sm text-muted-foreground">SGPA (live)</span>
@@ -22,6 +23,7 @@ export function SemesterSnapshot({
         </Link>
         <Link
           href="/semesters"
+          prefetch={false}
           className="flex items-baseline justify-between hover:bg-accent/50 -mx-2 px-2 py-1 rounded transition-colors"
         >
           <span className="text-sm text-muted-foreground">CGPA</span>

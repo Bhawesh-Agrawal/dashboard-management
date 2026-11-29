@@ -17,6 +17,7 @@ export function AttendanceAlerts({
           <Link
             key={alert.courseId}
             href={`/courses/${alert.courseId}`}
+            prefetch={false}
             className="flex items-center gap-3 p-2.5 rounded-md bg-destructive/5 border border-destructive/20 hover:bg-destructive/10 transition-colors"
           >
             <AlertTriangle className="h-4 w-4 text-destructive shrink-0" />

@@ -11,6 +11,15 @@ const nextConfig: NextConfig = {
     "tesseract.js",
     "web-push",
   ],
+  async redirects() {
+    return [
+      {
+        source: "/notifications/digest",
+        destination: "/brief",
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
       {

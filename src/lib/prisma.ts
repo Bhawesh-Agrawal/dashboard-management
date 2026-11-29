@@ -2,9 +2,11 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { validateDatabaseTarget } from "../../scripts/guard";
+import { timingExtension } from "./instrumentation/prisma-extension";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined;
+  prisma: any | undefined;
   pgPool: pg.Pool | undefined;
 };
 
@@ -27,7 +29,8 @@ function createPrismaClient() {
   }
 
   const adapter = new PrismaPg(pool);
-  return new PrismaClient({ adapter });
+  const client = new PrismaClient({ adapter });
+  return client.$extends(timingExtension);
 }
 
 // Prevent multiple Prisma Client instances in dev (hot-reload leak),

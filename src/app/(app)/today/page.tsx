@@ -18,12 +18,15 @@ import {
   buildTodayAcademicLines,
 } from "@/features/dashboard/lib/today-academic";
 import { getNextUpcomingTrip, type NextTripSummary } from "@/features/tickets/lib/queries";
+import type { BriefTodaySummary } from "@/features/briefs/components/brief-today-card";
+import type { BriefKindV2 } from "@/features/briefs/lib/payload-v2";
 
 export const revalidate = 0;
 
 export default async function TodayPage() {
   let dsaSummary = null;
   let weatherSummary: TodayWeatherSummary | null = null;
+  let briefSummary: BriefTodaySummary | null = null;
   let todayAcademicLines: string[] = [];
   let nextTrip: NextTripSummary | null = null;
   try {
@@ -33,7 +36,7 @@ export default async function TodayPage() {
     const todayStr = getTodayInTimezone(tz, now);
     const tomorrowStr = addDaysToDateStr(todayStr, 1);
 
-    const [dsa, weatherLoc, briefSettings, academicEntries, semesters, upcomingTrip] =
+    const [dsa, weatherLoc, briefSettings, academicEntries, semesters, upcomingTrip, latestBrief] =
       await Promise.all([
         getDsaDueSummary(userId, now),
         getWeatherLocationAction().catch(() => ({
@@ -49,8 +52,37 @@ export default async function TodayPage() {
           orderBy: { startDate: "asc" },
         }),
         getNextUpcomingTrip(userId, now, 3).catch(() => null),
+        prisma.dailyBrief
+          .findFirst({
+            where: { userId },
+            orderBy: { generatedAt: "desc" },
+            select: { kind: true, forDate: true, payload: true },
+          })
+          .catch(() => null),
       ]);
     nextTrip = upcomingTrip;
+
+    if (latestBrief && latestBrief.payload && typeof latestBrief.payload === "object") {
+      const p = latestBrief.payload as Record<string, unknown>;
+      const kindMap: Record<string, BriefKindV2> = {
+        morning: "morning",
+        midday: "midday",
+        evening: "evening",
+      };
+      const kind = kindMap[latestBrief.kind] ?? "morning";
+      briefSummary = {
+        kind,
+        forDate: formatDateOnly(latestBrief.forDate),
+        headline: typeof p.headline === "string" ? p.headline : undefined,
+        nextUpLine: typeof p.nextUpLine === "string" ? p.nextUpLine : null,
+        pushSummary:
+          typeof p.pushSummary === "string"
+            ? p.pushSummary
+            : typeof p.headline === "string"
+              ? p.headline
+              : "Daily brief available",
+      };
+    }
 
     const activeSem = semesters.find((s) => semesterStatus(s, todayStr) === "active");
     const upcomingSem = !activeSem
@@ -106,6 +138,7 @@ export default async function TodayPage() {
       <TodayPageClient
         dsaSummary={dsaSummary}
         weatherSummary={weatherSummary}
+        briefSummary={briefSummary}
         todayAcademicLines={todayAcademicLines}
         nextTrip={nextTrip}
       />

@@ -19,6 +19,10 @@ import {
   WeatherTodayCard,
   type TodayWeatherSummary,
 } from "@/features/dashboard/components/weather-today-card";
+import {
+  BriefTodayCard,
+  type BriefTodaySummary,
+} from "@/features/briefs/components/brief-today-card";
 import { NextTripCard } from "@/features/tickets/components/next-trip-card";
 import type { NextTripSummary } from "@/features/tickets/lib/queries";
 import dynamic from "next/dynamic";
@@ -43,6 +47,7 @@ export function TodayDashboard({
   userId,
   dsaSummary,
   weatherSummary = null,
+  briefSummary = null,
   todayAcademicLines,
   nextTrip = null,
 }: {
@@ -52,6 +57,7 @@ export function TodayDashboard({
   userId: string;
   dsaSummary?: DsaDueSummary | null;
   weatherSummary?: TodayWeatherSummary | null;
+  briefSummary?: BriefTodaySummary | null;
   todayAcademicLines?: string[];
   nextTrip?: NextTripSummary | null;
 }) {
@@ -156,7 +162,13 @@ export function TodayDashboard({
           ))}
         </div>
       )}
-      <div className="flex items-center justify-end">
+      <div className="flex items-center justify-end gap-2">
+        <Link
+          href="/trips/new"
+          className="inline-flex min-h-[44px] items-center rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
+        >
+          Add ticket
+        </Link>
         <Link
           href={`/ask?prompt=${encodeURIComponent("What does my day look like?")}`}
           className="inline-flex min-h-[44px] items-center rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
@@ -166,6 +178,7 @@ export function TodayDashboard({
       </div>
       <NextTripCard nextTrip={nextTrip} />
       <WeatherTodayCard weather={weatherSummary} />
+      <BriefTodayCard summary={briefSummary} />
       {data.hasCurrentSemester === false && data.upcomingSemester && !data.upcomingSemester.hasTimetable ? (
         <div className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <span className="text-foreground">
@@ -174,8 +187,14 @@ export function TodayDashboard({
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href={`/semesters/${data.upcomingSemester.id}/timetable`}
+              href="/semesters/setup"
               className="inline-flex items-center justify-center rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 min-h-[44px]"
+            >
+              Setup semester
+            </Link>
+            <Link
+              href={`/semesters/${data.upcomingSemester.id}/timetable`}
+              className="inline-flex items-center justify-center rounded-md border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-accent min-h-[44px]"
             >
               Add timetable
             </Link>
@@ -193,7 +212,7 @@ export function TodayDashboard({
           <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm">
             <span className="text-muted-foreground">No active semester</span>
             <Link
-              href="/semesters"
+              href="/semesters/setup"
               className="font-medium text-primary hover:underline min-h-[44px] inline-flex items-center"
             >
               Add semester

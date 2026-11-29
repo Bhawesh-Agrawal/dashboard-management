@@ -8,6 +8,7 @@ import { TodayDashboard } from "@/features/dashboard/components/today-dashboard"
 import { getRoutinesWithStreaks } from "@/features/routines/lib/completions";
 import type { DsaDueSummary } from "@/features/dsa/lib/summary";
 import type { TodayWeatherSummary } from "@/features/dashboard/components/weather-today-card";
+import type { BriefTodaySummary } from "@/features/briefs/components/brief-today-card";
 import type { NextTripSummary } from "@/features/tickets/lib/queries";
 import type { DashboardData } from "@/types";
 
@@ -19,11 +20,13 @@ type ServerDashboardData = DashboardData & {
 export default function TodayPageClient({
   dsaSummary,
   weatherSummary,
+  briefSummary,
   todayAcademicLines,
   nextTrip,
 }: {
   dsaSummary?: DsaDueSummary | null;
   weatherSummary?: TodayWeatherSummary | null;
+  briefSummary?: BriefTodaySummary | null;
   todayAcademicLines?: string[];
   nextTrip?: NextTripSummary | null;
 }) {
@@ -237,6 +240,7 @@ export default function TodayPageClient({
         userId="local"
         dsaSummary={dsaSummary}
         weatherSummary={weatherSummary}
+        briefSummary={briefSummary}
         todayAcademicLines={todayAcademicLines}
         nextTrip={nextTrip}
       />

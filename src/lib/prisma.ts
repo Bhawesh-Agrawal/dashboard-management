@@ -4,9 +4,8 @@ import pg from "pg";
 import { validateDatabaseTarget } from "../../scripts/guard";
 import { timingExtension } from "./instrumentation/prisma-extension";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const globalForPrisma = globalThis as unknown as {
-  prisma: any | undefined;
+  prisma: ReturnType<typeof createPrismaClient> | undefined;
   pgPool: pg.Pool | undefined;
 };
 
@@ -38,6 +37,8 @@ function createPrismaClient() {
 const cachedPrisma = globalForPrisma.prisma;
 const hasCurrentModels = cachedPrisma != null && "dsaSettings" in cachedPrisma;
 
-export const prisma = hasCurrentModels ? cachedPrisma : createPrismaClient();
+export const prisma: ReturnType<typeof createPrismaClient> = hasCurrentModels
+  ? cachedPrisma
+  : createPrismaClient();
 
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;

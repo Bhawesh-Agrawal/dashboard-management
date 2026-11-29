@@ -167,3 +167,29 @@ Re-running any of the commands above for the same local date must return `"sent"
 - `src/features/tickets/lib/__tests__/tickets-pipeline.test.ts`: PII redaction, airport/half-hour timezone conversion, PDF line reconstruction & scanned-PDF fallback, grounded AI extraction with injected `jsonCall`, magic-byte validation.
 - `src/features/tickets/lib/__tests__/travel-reminders.test.ts`: 12-tick scheduler simulation for `travel_checkin` and `travel_leave`, train/bus 45m buffer, quiet-hours flag propagation, and PNR-free notification payloads.
 - `src/lib/__tests__/ui-palette-guard.test.ts`: Extended to `src/features/tickets/components`.
+
+## Phase 12 — Navigation, Performance & Hardening
+
+### Phone Checklist
+1. **Navigation & Back Targets**
+   - Tap all 5 bottom tabs (`Today`, `Tasks`, `Calendar`, `Notes`, `More`); verify active indicator and smooth CSS fade transition.
+   - Open `/more` and verify `Brief`, `Semesters & Courses`, `DSA`, `Reviews`, `Graph`, `Ask`, `Trips & Tickets`, `Projects`, `Routines`, `Search`, `Settings` all open cleanly.
+   - On `/today`, verify `BriefTodayCard` links to `/brief`, `Add ticket` links to `/trips/new`, `NextTripCard` links to `/trips` and `/trips/[id]/ticket`, and semester setup card links to `/semesters/setup`.
+   - Open detail pages (`/trips/[id]`, `/trips/new`, `/notes/[id]`, `/projects/[id]`, `/semesters/[id]`, `/courses/[id]`, `/reviews/[id]`, `/dsa/problems/[id]`) and verify explicit back button returns to parent list.
+   - Visit `/notifications/digest` and verify permanent redirect to `/brief`.
+2. **Performance & Offline**
+   - Hard-reload `/today` with Chrome DevTools Network open: confirm weather loads via Suspense without blocking initial render and `_rsc` requests are limited to primary tabs.
+   - Switch tabs away from `/today` and back within 60s: verify `/api/sync/dashboard` is not re-fetched per mount.
+   - Open `/tasks` and verify ended-semester courses are excluded from filters and projects appear from server props.
+
+### Timing Table (Simulated 120 ms/query)
+
+| Metric | Before Phase 12 | After Phase 12 |
+|---|---|---|
+| Layout blocking DB queries | 1 (`getDashboardLayout`) | 0 (cookie + client fallback) |
+| Preference queries per request | up to 4 separate | 1 batched (`getUserPrefs` + 60s cache) |
+| `/today` sequential stages | 2 (DB + external weather) | 1 DB stage (weather behind `Suspense`) |
+| Auth per request | Supabase `getUser()` network call | Local JWT verify (0 network calls on valid token) |
+| Assistant preflight DB stages | 4 sequential (~480 ms sim) | 1 parallel `Promise.all` + 5m snapshot cache (~120 ms sim) |
+| `/today` `_rsc` prefetches | ~25+ links | 5 bottom tabs (`prefetch={false}` on cards/lists) |
+

@@ -38,6 +38,8 @@ describe("UI palette guard", () => {
       path.resolve(process.cwd(), "src/features/notes/components/ShareCaptureClient.tsx"),
       path.resolve(process.cwd(), "src/features/assistant/components"),
       path.resolve(process.cwd(), "src/features/tickets/components"),
+      path.resolve(process.cwd(), "src/components/layout"),
+      path.resolve(process.cwd(), "src/features/dashboard/components/weather-today-section.tsx"),
     ];
 
     const violations: string[] = [];

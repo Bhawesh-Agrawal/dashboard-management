@@ -226,9 +226,9 @@ export function FabCluster() {
                   <div className="rounded-md border border-input bg-muted/50 p-3">
                     <div className="flex items-center gap-2 mb-2">
                       {parsed.type === "task" ? (
-                        <CheckSquare className="h-4 w-4 text-amber-600" />
+                        <CheckSquare className="h-4 w-4 text-primary" />
                       ) : (
-                        <FileText className="h-4 w-4 text-blue-600" />
+                        <FileText className="h-4 w-4 text-foreground" />
                       )}
                       <span className="text-sm font-medium capitalize">
                         {parsed.type}

@@ -388,31 +388,17 @@ export async function saveWeatherLocationAction(input: {
   }
 }
 
+import { getUserPrefs, invalidateUserPrefs } from "@/lib/user-prefs";
+
 export async function getWeatherLocationAction(): Promise<{
   name: string | null;
   latitude: number | null;
   longitude: number | null;
 }> {
-  try {
-    const userId = await getCurrentUserId();
-    const pref = await prisma.notificationPreference.findFirst({
-      where: { userId, locationLat: { not: null }, locationLon: { not: null } },
-      select: { locationName: true, locationLat: true, locationLon: true },
-    });
-    return {
-      name: pref?.locationName ?? null,
-      latitude: pref?.locationLat ?? null,
-      longitude: pref?.locationLon ?? null,
-    };
-  } catch {
-    return { name: null, latitude: null, longitude: null };
-  }
+  const prefs = await getUserPrefs();
+  return prefs.weatherLocation;
 }
 
-import {
-  getDefaultBriefUserConfig,
-  parseBriefUserConfig,
-} from "@/features/briefs/lib/settings";
 import type { BriefCardId } from "@/features/briefs/lib/payload-v2";
 
 export interface BriefScheduleSettingsData {
@@ -433,55 +419,8 @@ export interface BriefScheduleSettingsData {
 }
 
 export async function getBriefScheduleSettingsAction(): Promise<BriefScheduleSettingsData> {
-  const briefDefaults = getDefaultBriefUserConfig();
-  const defaults: BriefScheduleSettingsData = {
-    morningEnabled: true,
-    morningTime: "07:00",
-    middayEnabled: briefDefaults.middayEnabled,
-    middayTime: briefDefaults.middayTime,
-    eveningEnabled: true,
-    eveningTime: "20:30",
-    classReminderMinutes: 10,
-    eventReminderMinutes: 15,
-    quietHoursStart: "22:00",
-    quietHoursEnd: "06:30",
-    aiHeadline: briefDefaults.aiHeadline,
-    includeAqi: briefDefaults.includeAqi,
-    cardOrder: briefDefaults.cardOrder,
-    enabledCards: briefDefaults.enabledCards,
-  };
-
-  try {
-    const userId = await getCurrentUserId();
-    const prefs = await prisma.notificationPreference.findMany({ where: { userId } });
-
-    const morning = prefs.find((p) => p.type === "morning_brief");
-    const midday = prefs.find((p) => p.type === "midday_brief");
-    const evening = prefs.find((p) => p.type === "evening_brief");
-    const classPref = prefs.find((p) => p.type === "class_start");
-    const eventPref = prefs.find((p) => p.type === "calendar_event");
-    const quietPref = prefs.find((p) => p.quietHoursStart && p.quietHoursEnd);
-    const parsedBrief = parseBriefUserConfig(morning?.briefConfig, midday ?? null);
-
-    return {
-      morningEnabled: morning ? morning.enabled : defaults.morningEnabled,
-      morningTime: morning?.dailySummaryTime ?? defaults.morningTime,
-      middayEnabled: parsedBrief.middayEnabled,
-      middayTime: parsedBrief.middayTime,
-      eveningEnabled: evening ? evening.enabled : defaults.eveningEnabled,
-      eveningTime: evening?.dailySummaryTime ?? defaults.eveningTime,
-      classReminderMinutes: classPref?.reminderMinutes ?? defaults.classReminderMinutes,
-      eventReminderMinutes: eventPref?.reminderMinutes ?? defaults.eventReminderMinutes,
-      quietHoursStart: quietPref?.quietHoursStart ?? defaults.quietHoursStart,
-      quietHoursEnd: quietPref?.quietHoursEnd ?? defaults.quietHoursEnd,
-      aiHeadline: parsedBrief.aiHeadline,
-      includeAqi: parsedBrief.includeAqi,
-      cardOrder: parsedBrief.cardOrder,
-      enabledCards: parsedBrief.enabledCards,
-    };
-  } catch {
-    return defaults;
-  }
+  const prefs = await getUserPrefs();
+  return prefs.briefSettings;
 }
 
 export async function saveBriefScheduleSettingsAction(
@@ -581,6 +520,7 @@ export async function saveBriefScheduleSettingsAction(
       }),
     ]);
 
+    invalidateUserPrefs(userId);
     revalidatePath("/settings");
     revalidatePath("/brief");
     revalidatePath("/today");

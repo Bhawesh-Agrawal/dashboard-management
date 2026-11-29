@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { getCurrentUserId } from "@/lib/auth";
+import { getUserPrefs, invalidateUserPrefs } from "@/lib/user-prefs";
 
 export type DashboardLayout = {
   widgetOrder: string[];
@@ -13,26 +14,8 @@ export type DashboardLayout = {
 };
 
 export async function getDashboardLayout(): Promise<DashboardLayout> {
-  const userId = await getCurrentUserId();
-  const pref = await prisma.userDashboardPreference.findUnique({
-    where: { userId },
-  });
-
-  if (!pref) {
-    return {
-      widgetOrder: [],
-      hiddenWidgets: [],
-      accentColor: null,
-      themeMode: "light",
-    };
-  }
-
-  return {
-    widgetOrder: (pref.widgetOrder as string[]) || [],
-    hiddenWidgets: pref.hiddenWidgets,
-    accentColor: pref.accentColor,
-    themeMode: pref.themeMode,
-  };
+  const prefs = await getUserPrefs();
+  return prefs.dashboardLayout;
 }
 
 export async function saveDashboardLayout(
@@ -52,6 +35,7 @@ export async function saveDashboardLayout(
       hiddenWidgets,
     },
   });
+  invalidateUserPrefs(userId);
   revalidatePath("/today");
 }
 
@@ -88,5 +72,6 @@ export async function saveThemePreference(
     sameSite: "lax",
   });
   revalidatePath("/settings");
+  invalidateUserPrefs(userId);
   revalidatePath("/today");
 }

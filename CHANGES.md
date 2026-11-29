@@ -1776,3 +1776,62 @@ Route (app)
 **Final Verification:**
 - `npm run test:ci`: `tsc --noEmit && npm run lint && vitest run` — **80 test files, 404 tests passed**.
 - `npm run build`: Next.js 16.2.10 production build succeeded; new routes `/trips`, `/trips/new`, `/trips/next`, `/trips/[id]`, `/trips/[id]/ticket`, `/api/tickets/upload`, `/api/tickets/parse`, `/api/tickets/[id]/file`.
+
+---
+
+# Phase 12 — Navigation, Performance & Hardening
+
+**Branch:** `phase-12-polish` (branched from `master` `c42fd10`).
+**Pending Migration (NOT applied):** `prisma/migrations/20261129000000_add_perf_indexes/migration.sql` (additive `CREATE INDEX IF NOT EXISTS` only; awaiting owner approval/apply).
+
+| Item | Status | Commit | Key Files | Not Verified |
+|---|---|---|---|---|
+| A1. Per-request instrumentation | DONE | `04fd014`, `a8e45a4` | `src/lib/instrumentation/request-context.ts`, `src/lib/instrumentation/prisma-extension.ts`, `src/lib/prisma.ts`, `src/lib/instrumentation/__tests__/request-context.test.ts` | Live Cloud Run stdout log ingestion |
+| A2. `GET /api/health/db` | DONE | `bee4f96` | `src/app/api/health/db/route.ts`, `src/app/api/health/db/__tests__/route.test.ts` | Live Cloud Run → Supabase RTT measurement |
+| A3. `docs/PERF_BASELINE.md` | DONE | `fbb6e25` | `docs/PERF_BASELINE.md` | Live Chrome DevTools `_rsc` counts on prod |
+| B1. Unified navigation config | DONE | `636a2fc` | `src/config/navigation.ts`, `src/components/layout/mobile-tabs.tsx`, `src/components/layout/sidebar.tsx`, `src/app/(app)/more/page.tsx`, `src/features/search/components/search-overlay.tsx`, deleted `MobileNavSheet` | Live mobile & desktop click-through |
+| B2. `/today` entry points | DONE | `1259ce6` | `src/app/(app)/today/page.tsx`, `src/features/dashboard/components/today-page-client.tsx`, `src/features/dashboard/components/today-dashboard.tsx` | Live browser rendering |
+| B3. Explicit back navigation | DONE | `211c472` | `src/app/(app)/trips/[id]/page.tsx`, `src/app/(app)/trips/new/page.tsx`, `src/features/tickets/components/trip-review-client.tsx` | Live browser navigation |
+| B4. Remove `/notifications/digest` | DONE | `0ffc479` | Deleted `src/app/(app)/notifications/digest/page.tsx`, `next.config.ts` | Live 308 redirect in browser |
+| B5. Nav audit & `NAVIGATION_MAP.md` | DONE | `6ff9ad9` | `scripts/nav-audit.ts`, `src/lib/__tests__/nav-audit.test.ts`, `docs/NAVIGATION_MAP.md` | — |
+| C1. Local JWT verification | DONE | `5709ff3` | `src/lib/auth-jwt.ts`, `src/lib/__tests__/verify-jwt.test.ts`, `src/proxy.ts` | Live Supabase JWKS / `SUPABASE_JWT_SECRET` token |
+| C2. HMAC-signed `x-user-id` & exact exclusions | DONE | `36a86ab` | `src/lib/proxy-sig.ts`, `src/lib/auth.ts`, `src/proxy.ts`, `src/lib/__tests__/auth.test.ts` | Live production `PROXY_SIGNING_SECRET` rotation |
+| C3. Non-blocking `(app)/layout.tsx` | DONE | `8441eaf` | `src/app/(app)/layout.tsx`, `src/components/shared/accent-setter.tsx`, `src/features/dashboard/lib/actions.ts` | First-time device cookie hydration in browser |
+| C4. Consolidated `getUserPrefs` | DONE | `cbb7684` | `src/lib/user-prefs.ts`, `src/lib/timezone-server.ts`, `src/features/dashboard/lib/actions.ts`, `src/features/notifications/lib/actions.ts`, `src/lib/__tests__/user-prefs.test.ts` | Multi-instance cache invalidation timing |
+| C5. `/today` without weather waterfall | DONE | `d0e9de2` | `src/app/(app)/today/page.tsx`, `src/features/dashboard/components/weather-today-section.tsx`, `src/features/dashboard/components/today-page-client.tsx`, `src/features/dashboard/components/today-dashboard.tsx` | Live streaming SSR timing |
+| C6. `/tasks` page fixes | DONE | `14d4ead` | `src/app/(app)/tasks/page.tsx`, `src/features/tasks/components/tasks-page-client.tsx`, `src/features/tasks/lib/course-filter.ts`, `src/features/tasks/lib/__tests__/tasks-page-filters.test.ts` | Live Dexie + server projects render |
+| C7. Sync ETag/304 & foreground-once | DONE | `7a52a4b` | `src/lib/http-etag.ts`, `src/lib/__tests__/http-etag.test.ts`, `src/app/api/sync/seed/route.ts`, `src/app/api/sync/dashboard/route.ts`, `src/features/dashboard/components/today-page-client.tsx` | Live 304 DevTools verification |
+| C8. Link `prefetch={false}` policy | DONE | `4fe39a7` | `src/app/(app)/more/page.tsx`, `src/features/dashboard/components/*`, `src/features/tickets/components/next-trip-card.tsx`, `src/features/briefs/components/brief-today-card.tsx`, `src/features/dsa/components/dsa-today-card.tsx`, `src/features/reviews/components/review-preview-widget.tsx` | Live `_rsc` request count in DevTools |
+| C9. Stable data `cache()` | DONE | `86f4c7f` | `src/features/semesters/lib/current.ts`, `src/features/semesters/lib/calendar-queries.ts`, `src/features/notes/lib/inbox-queries.ts` | — |
+| C10. Bundle & CSS `PageTransition` | DONE | `ba32ade` | `src/components/shared/page-transition.tsx`, `src/app/globals.css`, `scripts/bundle-budget.ts`, `src/lib/__tests__/bundle-budget.test.ts` | `framer-motion` still listed in `package.json` (unused in `src/`) |
+| C11. DB pool, TLS CA & index migration | DONE | `00c5680` | `prisma/schema.prisma`, `prisma/migrations/20261129000000_add_perf_indexes/migration.sql`, `src/lib/prisma.ts`, `src/lib/__tests__/prisma-ssl.test.ts` | Migration not applied; `SUPABASE_DB_CA_CERT` not yet provisioned in Cloud Run |
+| C12. Parallel assistant preflight & cache | DONE | `dd495ad` | `src/features/assistant/lib/snapshot-cache.ts`, `src/features/assistant/lib/__tests__/preflight.test.ts`, `src/app/api/assistant/stream/route.ts` | Live SSE TTFT with OpenRouter |
+| C13. Region decision doc | DONE | `232ea43` | `docs/PERF_BASELINE.md` | Live `/api/health/db` RTT numbers |
+| D1. Dead code removal | DONE | `09c7fa2` | Deleted `active-upcoming.tsx`, `chat-interface.tsx`, `NotesPageClient.tsx`, `shared/loading.tsx` | `knip` could not run offline (replaced with AST/import scan) |
+| D2. Palette guard, a11y & `TEST_PLAN.md` | DONE | `c49a37f` | `src/lib/__tests__/ui-palette-guard.test.ts`, `src/components/layout/fab-cluster.tsx`, `docs/TEST_PLAN.md` | Live phone checklist |
+| D3. Final report & build | DONE | (this commit) | `CHANGES.md` | — |
+
+### Before / After Summary (Simulated 120 ms DB RTT)
+
+| Metric | Before | After |
+|---|---|---|
+| Layout blocking DB queries | 1 (`getDashboardLayout`) | 0 (cookie + lazy client fallback) |
+| User preference queries / request | up to 4 separate | 1 batched (`getUserPrefs` + 60s TTL) |
+| `/today` sequential stages | 2 (DB + external weather) | 1 DB stage (`WeatherTodaySection` in `Suspense`) |
+| Auth verification / request | Supabase `getUser()` network call | Local JWT verify (0 network calls on valid token) |
+| Assistant preflight DB stages | 4 sequential (~480 ms sim) | 1 parallel `Promise.all` + 5m snapshot cache (~120 ms sim) |
+| `/today` `_rsc` prefetches | ~25+ links | 5 bottom tabs (`prefetch={false}` on cards/lists) |
+| `framer-motion` in app layout | Imported on all routes | 0 imports (CSS `@keyframes page-fade`) |
+
+### NEEDS DECISION
+
+1. **Unreferenced components kept for potential reuse (D1):** `src/components/upload/FileUploader.tsx`, `src/features/notes/components/AnnotationListSidebar.tsx`, `src/features/notes/components/PdfSearchBar.tsx`, `src/features/notes/components/PdfThumbnailSidebar.tsx`, `src/features/notifications/components/notification-reason-banner.tsx` have zero imports in `src/` — confirm whether to delete or wire into future PDF/notification flows.
+2. **Environment variables required in Cloud Run:**
+   - `PROXY_SIGNING_SECRET`: required for `getCurrentUserId()` HMAC fast-path in production (`C2`).
+   - `SUPABASE_JWT_SECRET` (if HS256): enables 0-network local JWT verification (`C1`).
+   - `SUPABASE_DB_CA_CERT`: enables strict `rejectUnauthorized: true` TLS verification (`C11`).
+3. **Pending DB Migration:** `prisma/migrations/20261129000000_add_perf_indexes/migration.sql` (additive `CREATE INDEX IF NOT EXISTS` only) — apply when ready via `npx prisma migrate deploy`.
+
+**Final Verification:**
+- `NODE_OPTIONS="--max-old-space-size=4096" npm run test:ci`: `tsc --noEmit && npm run lint && vitest run` — **91 test files, 440 tests passed**.
+- `NODE_OPTIONS="--max-old-space-size=4096" npm run build`: Next.js 16.2.10 production build exited `0` (24/24 static pages generated; `/notifications/digest` removed; `/api/health/db` included).

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getCurrentUserId } from "@/lib/auth";
@@ -75,6 +76,36 @@ export function buildInboxWhere(
   return { AND: conditions };
 }
 
+const getInboxNotesCached = cache(
+  async (
+    userId: string,
+    filter: InboxFilter | undefined,
+    search: string | undefined,
+    take: number
+  ): Promise<InboxNoteRow[]> => {
+    return prisma.note.findMany({
+      where: buildInboxWhere(userId, { filter, search }),
+      orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
+      take,
+      select: {
+        id: true,
+        kind: true,
+        title: true,
+        content: true,
+        sourceLink: true,
+        originalUrl: true,
+        thumbnailUrl: true,
+        tags: true,
+        meta: true,
+        isPinned: true,
+        archivedAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+  }
+);
+
 export async function getInboxNotes(options?: {
   filter?: InboxFilter;
   search?: string;
@@ -84,24 +115,5 @@ export async function getInboxNotes(options?: {
   const userId = options?.userId ?? (await getCurrentUserId());
   const take = Math.min(Math.max(options?.limit ?? 50, 1), 100);
 
-  return prisma.note.findMany({
-    where: buildInboxWhere(userId, options),
-    orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
-    take,
-    select: {
-      id: true,
-      kind: true,
-      title: true,
-      content: true,
-      sourceLink: true,
-      originalUrl: true,
-      thumbnailUrl: true,
-      tags: true,
-      meta: true,
-      isPinned: true,
-      archivedAt: true,
-      createdAt: true,
-      updatedAt: true,
-    },
-  });
+  return getInboxNotesCached(userId, options?.filter, options?.search, take);
 }

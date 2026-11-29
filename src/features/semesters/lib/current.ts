@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { getNow } from "@/lib/clock";
@@ -19,10 +20,25 @@ export function currentSemesterWhere(userId: string, todayDateOnly: string) {
   };
 }
 
+const getCurrentSemesterCached = cache(
+  async (userId: string, todayDateOnly: string) => {
+    return prisma.semester.findFirst({
+      where: currentSemesterWhere(userId, todayDateOnly),
+      orderBy: [{ isActive: "desc" }, { startDate: "desc" }],
+      include: {
+        courses: {
+          orderBy: { name: "asc" },
+        },
+      },
+    });
+  }
+);
+
 /**
  * Returns the current semester whose date range contains today (in the user's timezone),
  * owner-scoped via `ownerWhere`. If multiple overlap, prefers `isActive = true`,
  * then latest `startDate`. Returns `null` if none match.
+ * Deduplicated per request via React cache().
  */
 export async function getCurrentSemester(
   explicitUserId?: string,
@@ -32,13 +48,5 @@ export async function getCurrentSemester(
   const timezone = await getUserTimezone(userId);
   const todayDateOnly = getTodayInTimezone(timezone, now ?? getNow());
 
-  return prisma.semester.findFirst({
-    where: currentSemesterWhere(userId, todayDateOnly),
-    orderBy: [{ isActive: "desc" }, { startDate: "desc" }],
-    include: {
-      courses: {
-        orderBy: { name: "asc" },
-      },
-    },
-  });
+  return getCurrentSemesterCached(userId, todayDateOnly);
 }

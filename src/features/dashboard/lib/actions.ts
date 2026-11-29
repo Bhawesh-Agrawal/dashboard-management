@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { getCurrentUserId } from "@/lib/auth";
 
 export type DashboardLayout = {
@@ -70,6 +71,21 @@ export async function saveThemePreference(
       accentColor,
       themeMode,
     },
+  });
+  const cookieStore = await cookies();
+  if (accentColor) {
+    cookieStore.set("accent_color", accentColor, {
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: "lax",
+    });
+  } else {
+    cookieStore.delete("accent_color");
+  }
+  cookieStore.set("theme_mode", themeMode, {
+    path: "/",
+    maxAge: 60 * 60 * 24 * 365,
+    sameSite: "lax",
   });
   revalidatePath("/settings");
   revalidatePath("/today");

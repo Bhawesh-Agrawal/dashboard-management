@@ -5,7 +5,7 @@ import { SearchOverlay } from "@/features/search/components/search-overlay";
 import { OfflineBanner } from "@/components/shared/offline-banner";
 import { PageTransition } from "@/components/shared/page-transition";
 import { AccentSetter } from "@/components/shared/accent-setter";
-import { getDashboardLayout } from "@/features/dashboard/lib/actions";
+import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
 
@@ -21,12 +21,14 @@ export default async function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const layout = await getDashboardLayout();
+  const cookieStore = await cookies();
+  const accentColor = cookieStore.get("accent_color")?.value ?? null;
+  const hasAccentCookie = cookieStore.has("accent_color");
 
   return (
     <div className="min-h-dvh bg-background">
       <KeyboardFocusHelper />
-      <AccentSetter accentColor={layout.accentColor} />
+      <AccentSetter accentColor={accentColor} hasCookie={hasAccentCookie} />
       {/* Offline banner */}
       <OfflineBanner />
 

@@ -67,6 +67,37 @@ Stage 2: AI text generation (1 external call, 300–1500 ms)
 Stage 1: load conversations list + user prefs (2 queries, parallel)
 ```
 
+## C1 — Local JWT Verification
+
+- `src/lib/auth-jwt.ts` verifies Supabase access tokens locally using Web Crypto (`crypto.subtle`):
+  - **HS256**: verified directly via `SUPABASE_JWT_SECRET` (0 network calls).
+  - **RS256 / ES256**: verified via JWKS fetched from `${NEXT_PUBLIC_SUPABASE_URL}/auth/v1/.well-known/jwks.json` and cached in memory for 10 minutes.
+  - **Fallback**: when expired or secret/JWKS unavailable, `src/proxy.ts` falls back to `supabase.auth.getUser()` (supporting session refresh) and caches verified tokens by `SHA-256(token)` for 60s.
+
+## C11 — Hot Queries & TLS CA Provisioning
+
+Top 15 most frequent / slowest queries identified by code audit:
+1. `UserDashboardPreference.findUnique` (`getDashboardLayout` / `getUserPrefs`) — consolidated into `getUserPrefs` (C4) and removed from `(app)/layout.tsx` (C3).
+2. `NotificationPreference.findMany` (`getUserPrefs`) — consolidated & cached 60s.
+3. `Task.findMany` (`/api/sync/seed`) — indexed `(userId, status, dueDate)` + `?since=` incremental pull + ETag/304.
+4. `Note.findMany` (`/api/sync/seed`) — `?since=` incremental pull + ETag/304.
+5. `Event.findMany` (`/api/sync/seed`) — indexed `(userId, dateTime)` + `?since=` incremental pull.
+6. `RoutineCompletion.findMany` (`/api/sync/dashboard`, `/api/sync/seed`) — indexed `(routineId, completedAt)`.
+7. `Course.findMany` (`/api/sync/dashboard`, `/semesters`) — indexed `(semesterId)`.
+8. `Assessment.findMany` (`/api/sync/dashboard`, `/courses/[id]`) — indexed `(courseId)`.
+9. `Semester.findMany` (`/today`, `/tasks`) — `select` only `{ id, name, startDate, endDate }`.
+10. `AcademicCalendarEntry.findMany` (`getAcademicEntriesForRange`) — deduplicated per-request via `cache()`.
+11. `Trip.findMany` (`getNextUpcomingTrip` on `/today`) — indexed `(userId, departAt)` on `TripSegment`.
+12. `DailyBrief.findFirst` (`/today`, `/brief`) — indexed `(userId, generatedAt)`.
+13. `AiUsage.aggregate` (`checkAssistantQuota`) — parallelized in `Promise.all` (C12).
+14. `AiConversation.findFirst` (`getConversationWithMessages`) — parallelized in `Promise.all` (C12).
+15. `WeatherCache.findUnique` (`fetchRichWeather`) — moved behind `<Suspense>` on `/today` (C5).
+
+### Provisioning `SUPABASE_DB_CA_CERT` in Cloud Run
+1. Download the Supabase project SSL root CA certificate from Supabase Dashboard → Settings → Database → SSL Configuration.
+2. Store it in GCP Secret Manager as `SUPABASE_DB_CA_CERT` (or newline-escaped `\n` string) and mount it as an env var in `cloudbuild.yaml`.
+3. `src/lib/prisma.ts` (`buildPgSslConfig`) automatically switches to strict TLS verification (`rejectUnauthorized: true`) when `SUPABASE_DB_CA_CERT` is present.
+
 ## C13 — Region Options
 
 | Option | Expected Latency Gain | Effort | Notes |

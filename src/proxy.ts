@@ -6,18 +6,19 @@ import {
   verifySupabaseJwtLocally,
   cacheVerifiedToken,
 } from "@/lib/auth-jwt";
+import { signProxyUserId } from "@/lib/proxy-sig";
 
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
 
   const { pathname } = request.nextUrl;
 
-  // Bypasses / exclusions: health, cron, notification trigger, widget API, service worker, manifest, icons, offline
+  // Bypasses / exclusions: exact /api/health, /api/notifications/trigger, /api/cron/, /api/widget/, static PWA assets
   if (
     pathname === "/api/health" ||
-    pathname.startsWith("/api/cron") ||
+    pathname.startsWith("/api/cron/") ||
     pathname === "/api/notifications/trigger" ||
-    pathname.startsWith("/api/widget") ||
+    pathname.startsWith("/api/widget/") ||
     pathname === "/sw.js" ||
     pathname.startsWith("/manifest") ||
     pathname.startsWith("/icons") ||
@@ -27,9 +28,10 @@ export async function proxy(request: NextRequest) {
     return supabaseResponse;
   }
 
-  // Strip any client-supplied x-user-id header for spoofing protection
+  // Strip any client-supplied x-user-id and x-proxy-sig headers for spoofing protection
   const requestHeaders = new Headers(request.headers);
   requestHeaders.delete("x-user-id");
+  requestHeaders.delete("x-proxy-sig");
 
   // 1. Try local JWT verification first (avoids Supabase Auth network round-trip)
   const accessToken = extractSupabaseAccessToken(request.cookies.getAll());
@@ -102,9 +104,14 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(buildLoginRedirectUrl(request.nextUrl));
   }
 
-  // Propagate verified user ID header downstream so Server Actions and Route Handlers
-  // avoid a redundant second round-trip to Supabase Auth.
+  // Propagate verified user ID + HMAC signature downstream so Server Actions and Route Handlers
+  // avoid a redundant second round-trip to Supabase Auth while preventing header spoofing.
   requestHeaders.set("x-user-id", user.id);
+  const proxySecret = process.env.PROXY_SIGNING_SECRET;
+  if (proxySecret) {
+    const sig = await signProxyUserId(user.id, proxySecret);
+    requestHeaders.set("x-proxy-sig", sig);
+  }
 
   const finalResponse = NextResponse.next({
     request: {
@@ -137,6 +144,6 @@ export const config = {
      * - /api/notifications/trigger
      * - /api/widget/*
      */
-    "/((?!_next/static|_next/image|favicon\\.ico|sw\\.js|manifest|icons|offline|api/health|api/cron|api/notifications/trigger|api/widget|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico|sw\\.js|manifest|icons|offline|api/health$|api/cron/|api/notifications/trigger$|api/widget/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

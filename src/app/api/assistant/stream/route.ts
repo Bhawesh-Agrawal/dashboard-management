@@ -4,7 +4,7 @@ import { getCurrentUserId, UnauthorizedError } from "@/lib/auth";
 import { AIError } from "@/lib/ai/openrouter";
 import { getRegisteredTools } from "@/features/assistant/tools/registry";
 import { runAssistantAgent } from "@/features/assistant/lib/agent";
-import { buildStateSnapshot } from "@/features/assistant/lib/runner";
+import { getCachedStateSnapshot } from "@/features/assistant/lib/snapshot-cache";
 import {
   appendAiMessage,
   checkAssistantQuota,
@@ -49,7 +49,17 @@ export async function POST(req: NextRequest) {
   }
 
   const { message, focusNoteId } = parsed.data;
-  const quota = await checkAssistantQuota(userId);
+  let conversationId = parsed.data.conversationId;
+
+  // C12: Run quota check, conversation load, and cached state snapshot in parallel
+  const [quota, conv, snapshot] = await Promise.all([
+    checkAssistantQuota(userId),
+    conversationId
+      ? getConversationWithMessages(conversationId, userId)
+      : Promise.resolve(null),
+    getCachedStateSnapshot(userId, conversationId, focusNoteId),
+  ]);
+
   if (!quota.allowed) {
     const encoder = new TextEncoder();
     const friendlyStream = new ReadableStream({
@@ -71,17 +81,15 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  let conversationId = parsed.data.conversationId;
   let history: Array<{ role: "user" | "assistant"; content: string }> = [];
 
   if (conversationId) {
-    const conv = await getConversationWithMessages(conversationId, userId);
     if (!conv) {
       return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
     }
     history = conv.messages
-      .filter((m) => m.role === "user" || m.role === "assistant")
-      .map((m) => ({
+      .filter((m: { role: string; content: string }) => m.role === "user" || m.role === "assistant")
+      .map((m: { role: string; content: string }) => ({
         role: m.role as "user" | "assistant",
         content: m.content,
       }));
@@ -96,8 +104,6 @@ export async function POST(req: NextRequest) {
     role: "user",
     content: message,
   });
-
-  const snapshot = await buildStateSnapshot(userId, focusNoteId);
   const tools = getRegisteredTools({ dsaEnabled: quota.prefs.assistantDsaAccess });
   const encoder = new TextEncoder();
 

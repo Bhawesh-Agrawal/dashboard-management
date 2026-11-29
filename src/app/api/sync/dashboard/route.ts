@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { getCurrentUserId, UnauthorizedError } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { jsonWithEtag } from "@/lib/http-etag";
 import {
   computeSGPA,
   computeCGPA,
@@ -21,7 +22,7 @@ import { formatDateOnly } from "@/lib/timezone";
  * Tasks, routines, events, and routine completions come from Dexie.
  * This route provides: classes, attendance, grades, projects, reviews, etc.
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const userId = await getCurrentUserId();
     const today = new Date();
@@ -294,7 +295,7 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({
+    return jsonWithEtag(request, {
       hasCurrentSemester: Boolean(activeSemester),
       todayClasses,
       attendanceAlerts,
@@ -317,8 +318,6 @@ export async function GET() {
       cgpa,
       widgetOrder: (dashboardPref?.widgetOrder as string[]) || [],
       hiddenWidgets: dashboardPref?.hiddenWidgets || [],
-    }, {
-      headers: { "Cache-Control": "no-store, max-age=0" },
     });
   } catch (error) {
     if (error instanceof UnauthorizedError) {

@@ -1,10 +1,15 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { getCurrentUserId, isUnauthorizedError } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { jsonWithEtag } from "@/lib/http-etag";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const userId = await getCurrentUserId();
+    const sinceParam = request.nextUrl.searchParams.get("since");
+    const sinceDate = sinceParam ? new Date(sinceParam) : null;
+    const hasValidSince = sinceDate != null && !Number.isNaN(sinceDate.getTime());
+    const updatedFilter = hasValidSince ? { updatedAt: { gte: sinceDate } } : {};
 
     // Fire all queries in parallel for speed
     const [tasks, courses, notes, routines, events, routineCompletions, attendance, classSchedules, assessments] = await Promise.all([
@@ -12,6 +17,7 @@ export async function GET() {
       prisma.task.findMany({
         where: {
           OR: [{ userId }, { userId: null }],
+          ...updatedFilter,
         },
         orderBy: [
           { sortPriority: { sort: "asc", nulls: "last" } },
@@ -251,7 +257,7 @@ export async function GET() {
       courseColor: a.course.color,
     }));
 
-    return NextResponse.json({
+    return jsonWithEtag(request, {
       tasks: transformedTasks,
       courses: transformedCourses,
       notes: transformedNotes,

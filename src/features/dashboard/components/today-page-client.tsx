@@ -18,6 +18,13 @@ type ServerDashboardData = DashboardData & {
   hiddenWidgets: string[];
 };
 
+// Foreground-scoped cache: fetch /api/sync/dashboard once per foreground session,
+// not on every navigation mount back to /today.
+let cachedDashboardPayload: ServerDashboardData | null = null;
+let cachedDashboardEtag: string | null = null;
+let cachedDashboardFetchedAt = 0;
+const DASHBOARD_FOREGROUND_TTL_MS = 60_000;
+
 export default function TodayPageClient({
   dsaSummary,
   weatherSummary,
@@ -33,8 +40,8 @@ export default function TodayPageClient({
   todayAcademicLines?: string[];
   nextTrip?: NextTripSummary | null;
 }) {
-  const [serverData, setServerData] = useState<ServerDashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [serverData, setServerData] = useState<ServerDashboardData | null>(cachedDashboardPayload);
+  const [loading, setLoading] = useState(!cachedDashboardPayload);
 
   // Read synced entities from Dexie
   const allTasks = useTasks();
@@ -112,13 +119,38 @@ export default function TodayPageClient({
     });
   }, [routines]) ?? [];
 
-  // Fetch server-only dashboard data
+  // Fetch server-only dashboard data once per foreground session
   useEffect(() => {
     async function fetchServerData() {
+      const now = Date.now();
+      if (
+        cachedDashboardPayload &&
+        now - cachedDashboardFetchedAt < DASHBOARD_FOREGROUND_TTL_MS
+      ) {
+        setServerData(cachedDashboardPayload);
+        setLoading(false);
+        return;
+      }
+
       try {
-        const res = await fetch("/api/sync/dashboard", { credentials: "include" });
+        const headers: HeadersInit = {};
+        if (cachedDashboardEtag) {
+          headers["If-None-Match"] = cachedDashboardEtag;
+        }
+        const res = await fetch("/api/sync/dashboard", {
+          credentials: "include",
+          headers,
+        });
+        if (res.status === 304 && cachedDashboardPayload) {
+          cachedDashboardFetchedAt = Date.now();
+          setServerData(cachedDashboardPayload);
+          return;
+        }
         if (res.ok) {
-          const data = await res.json();
+          const data = (await res.json()) as ServerDashboardData;
+          cachedDashboardPayload = data;
+          cachedDashboardEtag = res.headers.get("etag");
+          cachedDashboardFetchedAt = Date.now();
           setServerData(data);
         }
       } catch (error) {

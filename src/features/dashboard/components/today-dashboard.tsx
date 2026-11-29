@@ -47,6 +47,7 @@ export function TodayDashboard({
   userId,
   dsaSummary,
   weatherSummary = null,
+  weatherSlot,
   briefSummary = null,
   todayAcademicLines,
   nextTrip = null,
@@ -57,6 +58,7 @@ export function TodayDashboard({
   userId: string;
   dsaSummary?: DsaDueSummary | null;
   weatherSummary?: TodayWeatherSummary | null;
+  weatherSlot?: ReactNode;
   briefSummary?: BriefTodaySummary | null;
   todayAcademicLines?: string[];
   nextTrip?: NextTripSummary | null;
@@ -177,7 +179,7 @@ export function TodayDashboard({
         </Link>
       </div>
       <NextTripCard nextTrip={nextTrip} />
-      <WeatherTodayCard weather={weatherSummary} />
+      {weatherSlot ?? <WeatherTodayCard weather={weatherSummary} />}
       <BriefTodayCard summary={briefSummary} />
       {data.hasCurrentSemester === false && data.upcomingSemester && !data.upcomingSemester.hasTimetable ? (
         <div className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">

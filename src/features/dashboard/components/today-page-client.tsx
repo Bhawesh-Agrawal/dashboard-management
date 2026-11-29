@@ -7,6 +7,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { TodayDashboard } from "@/features/dashboard/components/today-dashboard";
 import { getRoutinesWithStreaks } from "@/features/routines/lib/completions";
 import type { DsaDueSummary } from "@/features/dsa/lib/summary";
+import type { ReactNode } from "react";
 import type { TodayWeatherSummary } from "@/features/dashboard/components/weather-today-card";
 import type { BriefTodaySummary } from "@/features/briefs/components/brief-today-card";
 import type { NextTripSummary } from "@/features/tickets/lib/queries";
@@ -20,12 +21,14 @@ type ServerDashboardData = DashboardData & {
 export default function TodayPageClient({
   dsaSummary,
   weatherSummary,
+  weatherSlot,
   briefSummary,
   todayAcademicLines,
   nextTrip,
 }: {
   dsaSummary?: DsaDueSummary | null;
   weatherSummary?: TodayWeatherSummary | null;
+  weatherSlot?: ReactNode;
   briefSummary?: BriefTodaySummary | null;
   todayAcademicLines?: string[];
   nextTrip?: NextTripSummary | null;
@@ -240,6 +243,7 @@ export default function TodayPageClient({
         userId="local"
         dsaSummary={dsaSummary}
         weatherSummary={weatherSummary}
+        weatherSlot={weatherSlot}
         briefSummary={briefSummary}
         todayAcademicLines={todayAcademicLines}
         nextTrip={nextTrip}

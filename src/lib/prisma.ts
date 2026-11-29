@@ -4,6 +4,38 @@ import pg from "pg";
 import { validateDatabaseTarget } from "../../scripts/guard";
 import { timingExtension } from "./instrumentation/prisma-extension";
 
+/**
+ * Builds pg SSL options:
+ * - Localhost connections disable SSL unless explicitly configured.
+ * - When SUPABASE_DB_CA_CERT is provided, verifies server certificate strictly (rejectUnauthorized: true).
+ * - Otherwise requires TLS verification unless DB_SSL_ALLOW_SELF_SIGNED=true.
+ */
+export function buildPgSslConfig(
+  connectionString: string,
+  env: Record<string, string | undefined> = process.env
+): pg.PoolConfig["ssl"] {
+  const isLocal =
+    connectionString.includes("localhost") ||
+    connectionString.includes("127.0.0.1");
+  if (isLocal && !env.SUPABASE_DB_CA_CERT) {
+    return undefined;
+  }
+
+  const rawCa = env.SUPABASE_DB_CA_CERT;
+  if (rawCa && rawCa.trim().length > 0) {
+    return {
+      ca: rawCa.replace(/\\n/g, "\n"),
+      rejectUnauthorized: true,
+    };
+  }
+
+  if (env.DB_SSL_ALLOW_SELF_SIGNED === "true") {
+    return { rejectUnauthorized: false };
+  }
+
+  return { rejectUnauthorized: true };
+}
+
 const globalForPrisma = globalThis as unknown as {
   prisma: ReturnType<typeof createPrismaClient> | undefined;
   pgPool: pg.Pool | undefined;
@@ -13,15 +45,21 @@ function createPrismaClient() {
   // Validate database host guardrails on startup
   validateDatabaseTarget({ isAppStartup: true });
 
+  const connectionString = process.env.DATABASE_URL ?? "";
+
   // Use pg.Pool instead of a bare connectionString to avoid
   // non-detachable ArrayBuffer issues on Node.js 26+.
   // The Pool manages TCP socket buffer lifecycles properly.
-  const pool = globalForPrisma.pgPool ?? new pg.Pool({
-    connectionString: process.env.DATABASE_URL!,
-    max: 5,
-    idleTimeoutMillis: 30_000,
-    ssl: { rejectUnauthorized: false },
-  });
+  const pool =
+    globalForPrisma.pgPool ??
+    new pg.Pool({
+      connectionString,
+      max: 5,
+      connectionTimeoutMillis: 5_000,
+      idleTimeoutMillis: 30_000,
+      statement_timeout: 15_000,
+      ssl: buildPgSslConfig(connectionString),
+    });
 
   if (process.env.NODE_ENV !== "production") {
     globalForPrisma.pgPool = pool;

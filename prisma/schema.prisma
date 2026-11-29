@@ -69,6 +69,7 @@ model Course {
   files                  FileAttachment[]
   documentFolders        DocumentFolder[]
 
+  @@index([semesterId])
   @@map("courses")
 }
 
@@ -162,6 +163,7 @@ model Assessment {
 
   course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
+  @@index([courseId])
   @@map("assessments")
 }
 
@@ -233,6 +235,7 @@ model Task {
   linkedNotes Note[]
 
   @@index([userId])
+  @@index([userId, status, dueDate])
   @@map("tasks")
 }
 
@@ -462,6 +465,7 @@ model Event {
   eventDocuments  EventDocument[]
 
   @@index([userId])
+  @@index([userId, dateTime])
   @@index([parentEventId])
   @@map("events")
 }
@@ -530,6 +534,7 @@ model RoutineCompletion {
   routine Routine @relation(fields: [routineId], references: [id], onDelete: Cascade)
 
   @@unique([routineId, date])
+  @@index([routineId, completedAt])
   @@map("routine_completions")
 }
 

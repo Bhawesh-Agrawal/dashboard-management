@@ -675,6 +675,19 @@ button, a, [role="button"], input[type="button"], input[type="submit"], input[ty
   }
 }
 
+@keyframes page-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-page-fade {
+  animation: page-fade 80ms ease-out;
+}
+
 /* Respect user reduced-motion preferences */
 @media (prefers-reduced-motion: reduce) {
   *,

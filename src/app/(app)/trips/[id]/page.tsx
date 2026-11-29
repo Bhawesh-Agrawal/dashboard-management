@@ -21,7 +21,7 @@ export default async function TripDetailPage({
 
   return (
     <div className="space-y-6">
-      <PageHeader title={trip.title} subtitle="Trip itinerary and ticket details" />
+      <PageHeader title={trip.title} subtitle="Trip itinerary and ticket details" backHref="/trips" />
       <TripDetailClient
         trip={{
           id: trip.id,

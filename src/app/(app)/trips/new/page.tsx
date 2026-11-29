@@ -33,6 +33,7 @@ export default async function NewTripPage({
       <PageHeader
         title="Add Ticket & Trip"
         subtitle="Upload a PDF or image ticket, review the extracted itinerary, and add it to your calendar"
+        backHref="/trips"
       />
       <TripReviewClient
         initialConsentEnabled={consent.ticketAiEnabled}

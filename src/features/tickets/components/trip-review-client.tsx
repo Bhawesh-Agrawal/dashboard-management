@@ -783,7 +783,7 @@ export function TripReviewClient({
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button
           type="button"
-          onClick={() => router.back()}
+          onClick={() => router.push("/trips")}
           className="min-h-[44px] rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors"
         >
           Discard

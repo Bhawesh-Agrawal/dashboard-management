@@ -1,10 +1,14 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { searchAction } from "@/features/search/lib/actions";
 import type { SearchResult } from "@/features/search/lib/queries";
 import { SearchResults } from "@/features/search/components/search-results";
+import { getNavItems } from "@/config/navigation";
 import { Search, X } from "lucide-react";
+
+const paletteItems = getNavItems("palette");
 
 export function SearchOverlay() {
   const [open, setOpen] = useState(false);
@@ -108,17 +112,47 @@ export function SearchOverlay() {
           ) : results.length > 0 ? (
             <SearchResults results={results} />
           ) : query.trim() ? (
-            <div className="text-center py-8">
-              <p className="text-sm text-muted-foreground">No results found</p>
+            <div className="space-y-1">
+              {paletteItems
+                .filter((item) =>
+                  item.label.toLowerCase().includes(query.trim().toLowerCase())
+                )
+                .map((item) => (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    onClick={() => setOpen(false)}
+                    className="flex items-center gap-3 rounded-md px-3 py-2 text-sm text-foreground hover:bg-muted transition-colors"
+                  >
+                    <item.icon className="h-4 w-4 text-muted-foreground shrink-0" />
+                    <span>{item.label}</span>
+                  </Link>
+                ))}
+              {paletteItems.every(
+                (item) =>
+                  !item.label.toLowerCase().includes(query.trim().toLowerCase())
+              ) && (
+                <div className="text-center py-8">
+                  <p className="text-sm text-muted-foreground">No results found</p>
+                </div>
+              )}
             </div>
           ) : (
-            <div className="text-center py-8">
-              <p className="text-sm text-muted-foreground">
-                Type to search across your data
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                Press <kbd className="px-1 py-0.5 rounded border border-border bg-muted text-[0.6rem]">Esc</kbd> to close
-              </p>
+            <div className="space-y-1 p-1">
+              <p className="section-label px-2 py-1">Jump to</p>
+              <div className="grid grid-cols-2 gap-1">
+                {paletteItems.map((item) => (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    onClick={() => setOpen(false)}
+                    className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-foreground hover:bg-muted transition-colors"
+                  >
+                    <item.icon className="h-4 w-4 text-muted-foreground shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                ))}
+              </div>
             </div>
           )}
         </div>

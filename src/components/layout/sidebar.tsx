@@ -5,40 +5,12 @@ import { usePathname } from "next/navigation";
 import { logout } from "@/features/auth/lib/actions";
 import { useSync } from "@/lib/sync/provider";
 import { cn } from "@/lib/utils";
-import {
-  Calendar,
-  CheckSquare,
-  CalendarDays,
-  GraduationCap,
-  Repeat,
-  FileText,
-  Briefcase,
-  Search,
-  MessageSquare,
-  Settings,
-  LogOut,
-  Newspaper,
-  GitBranch,
-  RefreshCw,
-  Code2,
-} from "lucide-react";
+import { RefreshCw, LogOut, Search } from "lucide-react";
 import { DailyNoteButton } from "@/features/notes/components/DailyNoteButton";
 import { useState } from "react";
+import { getNavItems } from "@/config/navigation";
 
-const navItems = [
-  { label: "Today", href: "/today", icon: Calendar },
-  { label: "Tasks", href: "/tasks", icon: CheckSquare },
-  { label: "Calendar", href: "/calendar", icon: CalendarDays },
-  { label: "DSA", href: "/dsa", icon: Code2 },
-  { label: "Reviews", href: "/reviews", icon: Newspaper },
-  { label: "Semesters", href: "/semesters", icon: GraduationCap },
-  { label: "Routines", href: "/routines", icon: Repeat },
-  { label: "Notes", href: "/notes", icon: FileText },
-  { label: "Graph", href: "/notes/graph", icon: GitBranch },
-  { label: "Projects", href: "/projects", icon: Briefcase },
-  { label: "Search", href: "/search", icon: Search },
-  { label: "Ask", href: "/ask", icon: MessageSquare },
-];
+const sidebarItems = getNavItems("sidebar");
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -71,8 +43,8 @@ export function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 px-3 space-y-0.5">
-        {navItems.map((item) => {
+      <nav className="flex-1 px-3 space-y-0.5 overflow-y-auto">
+        {sidebarItems.map((item) => {
           const isActive =
             pathname === item.href || pathname.startsWith(item.href + "/");
           return (
@@ -124,24 +96,12 @@ export function Sidebar() {
           {syncMessage && (
             <span className={cn(
               "ml-auto text-[0.6rem]",
-              syncMessage === "Synced!" ? "text-emerald-500" : "text-destructive"
+              syncMessage === "Synced!" ? "text-foreground" : "text-destructive"
             )}>
               {syncMessage}
             </span>
           )}
         </button>
-        <Link
-          href="/settings"
-          className={cn(
-            "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
-            pathname === "/settings"
-              ? "sidebar-link-active"
-              : "text-sidebar-foreground hover:bg-sidebar-accent/50"
-          )}
-        >
-          <Settings className="h-4 w-4 shrink-0 opacity-60" />
-          Settings
-        </Link>
         <form action={logout}>
           <button
             type="submit"

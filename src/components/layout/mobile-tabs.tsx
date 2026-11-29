@@ -3,22 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import {
-  Calendar,
-  CheckSquare,
-  CalendarDays,
-  FileText,
-  MoreHorizontal,
-} from "lucide-react";
 import { useIsFullscreenFlowActive } from "@/lib/ui/fullscreen-flow";
+import { getTabItems } from "@/config/navigation";
 
-const tabs = [
-  { label: "Today", href: "/today", icon: Calendar },
-  { label: "Tasks", href: "/tasks", icon: CheckSquare },
-  { label: "Calendar", href: "/calendar", icon: CalendarDays },
-  { label: "Notes", href: "/notes", icon: FileText },
-  { label: "More", href: "/more", icon: MoreHorizontal },
-];
+const tabs = getTabItems();
 
 export function MobileTabs() {
   const pathname = usePathname();

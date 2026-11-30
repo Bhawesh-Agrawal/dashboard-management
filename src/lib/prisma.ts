@@ -3,12 +3,27 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { validateDatabaseTarget } from "../../scripts/guard";
 import { timingExtension } from "./instrumentation/prisma-extension";
+import { SUPABASE_ROOT_CA_2021 } from "./supabase-ca";
+
+function isSupabaseHost(connectionString: string): boolean {
+  try {
+    const hostname = new URL(connectionString).hostname;
+    return (
+      hostname === "supabase.com" ||
+      hostname.endsWith(".supabase.com") ||
+      hostname.endsWith(".supabase.co")
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Builds pg SSL options:
- * - Localhost connections disable SSL unless explicitly configured.
- * - When SUPABASE_DB_CA_CERT is provided, verifies server certificate strictly (rejectUnauthorized: true).
- * - Otherwise requires TLS verification unless DB_SSL_ALLOW_SELF_SIGNED=true.
+ * - Localhost connections disable SSL unless a CA is explicitly configured.
+ * - When SUPABASE_DB_CA_CERT is provided, verifies the server certificate against it.
+ * - Supabase hosts otherwise verify against the bundled Supabase root CA.
+ * - Other remote hosts require TLS verification unless DB_SSL_ALLOW_SELF_SIGNED=true.
  */
 export function buildPgSslConfig(
   connectionString: string,
@@ -17,12 +32,20 @@ export function buildPgSslConfig(
   const isLocal =
     connectionString.includes("localhost") ||
     connectionString.includes("127.0.0.1");
-  if (isLocal && !env.SUPABASE_DB_CA_CERT) {
+
+  const configuredCa = env.SUPABASE_DB_CA_CERT;
+  const rawCa =
+    configuredCa && configuredCa.trim().length > 0
+      ? configuredCa
+      : isSupabaseHost(connectionString)
+        ? SUPABASE_ROOT_CA_2021
+        : "";
+
+  if (isLocal && rawCa.length === 0) {
     return undefined;
   }
 
-  const rawCa = env.SUPABASE_DB_CA_CERT;
-  if (rawCa && rawCa.trim().length > 0) {
+  if (rawCa.length > 0) {
     return {
       ca: rawCa.replace(/\\n/g, "\n"),
       rejectUnauthorized: true,

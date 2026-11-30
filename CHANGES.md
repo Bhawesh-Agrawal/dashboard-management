@@ -1835,3 +1835,12 @@ Route (app)
 **Final Verification:**
 - `NODE_OPTIONS="--max-old-space-size=4096" npm run test:ci`: `tsc --noEmit && npm run lint && vitest run` — **91 test files, 440 tests passed**.
 - `NODE_OPTIONS="--max-old-space-size=4096" npm run build`: Next.js 16.2.10 production build exited `0` (24/24 static pages generated; `/notifications/digest` removed; `/api/health/db` included).
+
+### Deployment Update — 2026-11-30
+
+- **C11 migration:** `20261129000000_add_perf_indexes` is applied (`2026-11-29T12:39:21Z`); all five indexes confirmed present.
+- **C11 TLS:** Supabase's public `prod-ca-2021` root CA is now bundled in `src/lib/supabase-ca.ts` and used automatically for Supabase hosts, so strict TLS (`rejectUnauthorized: true`) works in Cloud Run without needing a `SUPABASE_DB_CA_CERT` secret or a `cloudbuild.yaml` edit. `SUPABASE_DB_CA_CERT` remains an override; `DB_SSL_ALLOW_SELF_SIGNED` remains an explicit opt-out for non-Supabase hosts. Commit `e846cd3`.
+- **Verification:** `npm run test:ci` (91 files / 443 tests, 0 errors) and `npm run build` both pass.
+- **Deploy:** build `d225d4b4-93b3-486c-8095-4f038e623c22`; revision `dashboard-management-00030-bab` verified at the no-traffic `staging` tag, then shifted to 100% traffic in `asia-south1`.
+- **Rollback target:** `dashboard-management-00027-gq2`.
+

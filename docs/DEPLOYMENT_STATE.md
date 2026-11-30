@@ -91,3 +91,20 @@ gcloud run services update-traffic dashboard-management --region=asia-south1 --t
 - **Artifact Registry Cleanup Policy (Applied):**
   - `gcloud artifacts repositories set-cleanup-policies dashboard-management --location=asia-south1 --policy=infra/artifact-registry-cleanup.json --no-dry-run`
   - Dry-run disabled; `keep-last-3-versions` active on `dashboard-management` (`asia-south1`).
+
+---
+
+## Phase 12 Deployment — 2026-11-30
+
+- **Migration:** `20261129000000_add_perf_indexes` is **applied** (recorded `2026-11-29T12:39:21Z`). All five indexes verified present in `pg_indexes`.
+- **Pre-release gates:** `npm run test:ci` passed (91 files / 443 tests, 0 type or lint errors); `npm run build` passed.
+- **TLS fix:** Supabase pooler connections use the public `prod-ca-2021` root CA bundled in `src/lib/supabase-ca.ts`, keeping `rejectUnauthorized: true` without a new secret or `cloudbuild.yaml` edit. Commit `e846cd3`.
+- **Build:** `d225d4b4-93b3-486c-8095-4f038e623c22` (`SUCCESS`, `8m37s`) via:
+  `gcloud builds submit --config=cloudbuild.yaml --substitutions="^@^_DEPLOY_FLAGS=--no-traffic --tag=staging@_UPDATE_SCHEDULER=false" .`
+- **Revision:** `dashboard-management-00030-bab` deployed with no traffic, verified at the staging tag URL, then shifted to 100%:
+  `gcloud run services update-traffic dashboard-management --region=asia-south1 --to-tags=staging=100`
+- **Verification:** Service `Ready=True`; `/api/health` returns 200; `/api/health/db` returns 401 without auth as designed; `/` redirects to `/login`.
+- **Rollback (previous healthy revision):**
+  `gcloud run services update-traffic dashboard-management --region=asia-south1 --to-revisions=dashboard-management-00027-gq2=100`
+- **Scheduler:** Jobs remain enabled and point to `https://dashboard-management-2g4ikz4qyq-el.a.run.app`.
+

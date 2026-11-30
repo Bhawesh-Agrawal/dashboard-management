@@ -93,10 +93,11 @@ Top 15 most frequent / slowest queries identified by code audit:
 14. `AiConversation.findFirst` (`getConversationWithMessages`) — parallelized in `Promise.all` (C12).
 15. `WeatherCache.findUnique` (`fetchRichWeather`) — moved behind `<Suspense>` on `/today` (C5).
 
-### Provisioning `SUPABASE_DB_CA_CERT` in Cloud Run
-1. Download the Supabase project SSL root CA certificate from Supabase Dashboard → Settings → Database → SSL Configuration.
-2. Store it in GCP Secret Manager as `SUPABASE_DB_CA_CERT` (or newline-escaped `\n` string) and mount it as an env var in `cloudbuild.yaml`.
-3. `src/lib/prisma.ts` (`buildPgSslConfig`) automatically switches to strict TLS verification (`rejectUnauthorized: true`) when `SUPABASE_DB_CA_CERT` is present.
+### Supabase pooler TLS in Cloud Run
+1. Supabase's public root CA (`prod-ca-2021.crt`) is bundled in `src/lib/supabase-ca.ts` and used automatically for `*.supabase.com` / `*.supabase.co` hosts. No Secret Manager entry or `cloudbuild.yaml` change is required; `rejectUnauthorized: true` stays enabled.
+2. `SUPABASE_DB_CA_CERT` can still be supplied as an env var (plain PEM or newline-escaped `\n`) to override the bundled CA, e.g. when rotating CAs or using a different host.
+3. `DB_SSL_ALLOW_SELF_SIGNED=true` remains an explicit opt-out for non-Supabase hosts, but should not be used for production Supabase connections.
+4. Source of the bundled certificate: `https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt` (SHA-256 `80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA`, valid until 2031-04-26).
 
 ## C13 — Region Options
 

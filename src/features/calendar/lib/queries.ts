@@ -4,11 +4,11 @@ import { fetchGoogleCalendarEvents, isGoogleCalendarConnected } from "./google-c
 import { getCurrentUserId } from "@/lib/auth";
 import { generateOccurrences } from "@/features/attendance/lib/occurrences";
 import { getAcademicEntriesForRange } from "@/features/semesters/lib/calendar-queries";
-import { formatDateOnly } from "@/lib/timezone";
+import { formatDateOnly, getTodayInTimezone } from "@/lib/timezone";
 import { getUserTimezone } from "@/lib/timezone-server";
 import {
+  expandLocalEventOccurrences,
   formatGoogleEventForCalendar,
-  formatLocalEventForCalendar,
 } from "./event-formatting";
 
 /**
@@ -41,8 +41,15 @@ export async function getCalendarEvents(startDate: Date, endDate: Date) {
     }),
     prisma.event.findMany({
       where: {
-        OR: [{ userId }, { userId: null }],
-        dateTime: { gte: startDate, lte: endDate },
+        AND: [
+          { OR: [{ userId }, { userId: null }] },
+          {
+            OR: [
+              { dateTime: { gte: startDate, lte: endDate } },
+              { recurrenceRule: { not: null }, dateTime: { lte: endDate } },
+            ],
+          },
+        ],
       },
     }),
     isGoogleCalendarConnected(userId),
@@ -122,9 +129,13 @@ export async function getCalendarEvents(startDate: Date, endDate: Date) {
     });
   }
 
-  // Add events
+  // Add events (including expanded recurring occurrences)
+  const rangeStartStr = getTodayInTimezone(timezone, startDate);
+  const rangeEndStr = getTodayInTimezone(timezone, endDate);
   for (const event of events) {
-    calendarEvents.push(formatLocalEventForCalendar(event, timezone));
+    calendarEvents.push(
+      ...expandLocalEventOccurrences(event, rangeStartStr, rangeEndStr, timezone)
+    );
   }
 
   // Add Google Calendar events (read-only, with source tag)

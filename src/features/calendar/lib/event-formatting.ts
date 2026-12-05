@@ -4,6 +4,7 @@ import {
   formatDateOnly,
   getTimeInTimezone,
   getTodayInTimezone,
+  localWallTimeToInstant,
 } from "@/lib/timezone";
 import type { CalendarEvent } from "@/types";
 
@@ -19,10 +20,28 @@ export interface LocalCalendarEventInput {
   recurrenceEnd?: Date | string | null;
 }
 
+const WEEKDAY_CODES = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"] as const;
+
 function toIsoStringOrUndefined(value?: Date | string | null): string | undefined {
   if (!value) return undefined;
   const d = value instanceof Date ? value : new Date(value);
   return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
+function parseDateParts(dateStr: string): { year: number; month: number; day: number } {
+  const [y, m, d] = dateStr.slice(0, 10).split("-").map(Number);
+  return { year: y, month: m, day: d };
+}
+
+function dateStrToUtcDayMs(dateStr: string): number {
+  const { year, month, day } = parseDateParts(dateStr);
+  return Date.UTC(year, month - 1, day);
+}
+
+function addDaysToDateStr(dateStr: string, days: number): string {
+  const d = new Date(dateStrToUtcDayMs(dateStr));
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 /**
@@ -71,6 +90,121 @@ export function formatLocalEventForCalendar(
 }
 
 /**
+ * Expands a user Event (including optional iCal RRULE recurrence) into CalendarEvent
+ * occurrences within `[rangeStartStr, rangeEndStr]` in `timezone`.
+ */
+export function expandLocalEventOccurrences(
+  event: LocalCalendarEventInput,
+  rangeStartStr: string,
+  rangeEndStr: string,
+  timezone: string = DEFAULT_TIMEZONE
+): CalendarEvent[] {
+  const base = formatLocalEventForCalendar(event, timezone);
+  const baseDateStr = base.date.slice(0, 10);
+
+  if (!event.recurrenceRule) {
+    return baseDateStr >= rangeStartStr && baseDateStr <= rangeEndStr ? [base] : [];
+  }
+
+  const ruleParts: Record<string, string> = {};
+  for (const segment of event.recurrenceRule.split(";")) {
+    const [k, v] = segment.split("=");
+    if (k && v) ruleParts[k.trim().toUpperCase()] = v.trim().toUpperCase();
+  }
+
+  const freq = ruleParts.FREQ;
+  if (freq !== "DAILY" && freq !== "WEEKLY" && freq !== "MONTHLY") {
+    return baseDateStr >= rangeStartStr && baseDateStr <= rangeEndStr ? [base] : [];
+  }
+
+  const interval = Math.max(1, Number.parseInt(ruleParts.INTERVAL ?? "1", 10) || 1);
+  const byDays = ruleParts.BYDAY
+    ? ruleParts.BYDAY.split(",").map((s) => s.trim()).filter(Boolean)
+    : [];
+  const baseParts = parseDateParts(baseDateStr);
+  const baseUtcDate = new Date(Date.UTC(baseParts.year, baseParts.month - 1, baseParts.day));
+  const baseDow = baseUtcDate.getUTCDay();
+  const baseDayCode = WEEKDAY_CODES[baseDow];
+  const targetMonthDay = Number.parseInt(ruleParts.BYMONTHDAY ?? String(baseParts.day), 10) || baseParts.day;
+
+  const recEndDate = event.recurrenceEnd ? new Date(event.recurrenceEnd) : null;
+  const recEndStr =
+    recEndDate && !Number.isNaN(recEndDate.getTime())
+      ? getTodayInTimezone(timezone, recEndDate)
+      : null;
+  const effectiveEndStr =
+    recEndStr && recEndStr < rangeEndStr ? recEndStr : rangeEndStr;
+
+  if (effectiveEndStr < baseDateStr) {
+    return [];
+  }
+
+  const startScanStr = baseDateStr > rangeStartStr ? baseDateStr : rangeStartStr;
+  const baseWeekStartMs = dateStrToUtcDayMs(baseDateStr) - baseDow * 86_400_000;
+  const baseDayMs = dateStrToUtcDayMs(baseDateStr);
+  const durationMs =
+    base.dateTime && base.endDateTime
+      ? Math.max(0, new Date(base.endDateTime).getTime() - new Date(base.dateTime).getTime())
+      : null;
+
+  const results: CalendarEvent[] = [];
+  let curStr = startScanStr;
+  for (let steps = 0; steps < 400 && curStr <= effectiveEndStr; steps++) {
+    const curParts = parseDateParts(curStr);
+    const curUtcDate = new Date(Date.UTC(curParts.year, curParts.month - 1, curParts.day));
+    const curMs = curUtcDate.getTime();
+    let matches = false;
+
+    if (curStr === baseDateStr) {
+      matches = true;
+    } else if (freq === "DAILY") {
+      const daysDiff = Math.round((curMs - baseDayMs) / 86_400_000);
+      matches = daysDiff >= 0 && daysDiff % interval === 0;
+    } else if (freq === "WEEKLY") {
+      const curDow = curUtcDate.getUTCDay();
+      const curDayCode = WEEKDAY_CODES[curDow];
+      const curWeekStartMs = curMs - curDow * 86_400_000;
+      const weeksDiff = Math.round((curWeekStartMs - baseWeekStartMs) / (7 * 86_400_000));
+      const dayMatches =
+        byDays.length > 0 ? byDays.includes(curDayCode) : curDayCode === baseDayCode;
+      matches = weeksDiff >= 0 && weeksDiff % interval === 0 && dayMatches;
+    } else if (freq === "MONTHLY") {
+      const monthsDiff =
+        (curParts.year - baseParts.year) * 12 + (curParts.month - baseParts.month);
+      matches =
+        monthsDiff >= 0 &&
+        monthsDiff % interval === 0 &&
+        curParts.day === targetMonthDay;
+    }
+
+    if (matches) {
+      if (curStr === baseDateStr) {
+        results.push(base);
+      } else {
+        const occStart = base.time
+          ? localWallTimeToInstant(`${curStr}T${base.time}`, timezone)
+          : new Date(`${curStr}T00:00:00.000Z`);
+        const occEnd =
+          durationMs !== null
+            ? new Date(occStart.getTime() + durationMs)
+            : null;
+        results.push({
+          ...base,
+          id: `event-${event.id}::${curStr}`,
+          date: `${curStr}T00:00:00.000Z`,
+          dateTime: occStart.toISOString(),
+          endDateTime: occEnd ? occEnd.toISOString() : undefined,
+        });
+      }
+    }
+
+    curStr = addDaysToDateStr(curStr, 1);
+  }
+
+  return results;
+}
+
+/**
  * Maps a fetched Google Calendar event into a CalendarEvent in `timezone`.
  */
 export function formatGoogleEventForCalendar(
@@ -101,12 +235,13 @@ export function formatGoogleEventForCalendar(
 }
 
 /**
- * Strips the `"event-"` prefix added for CalendarEvent IDs to obtain the underlying Event UUID.
+ * Strips the `"event-"` prefix and any `::YYYY-MM-DD` recurrence suffix
+ * added for CalendarEvent IDs to obtain the underlying Event UUID.
  */
 export function extractRawEventId(calendarEventId: string): string {
-  return calendarEventId.startsWith("event-")
-    ? calendarEventId.slice("event-".length)
-    : calendarEventId;
+  return calendarEventId
+    .replace(/^event-/, "")
+    .replace(/::\d{4}-\d{2}-\d{2}$/, "");
 }
 
 /**

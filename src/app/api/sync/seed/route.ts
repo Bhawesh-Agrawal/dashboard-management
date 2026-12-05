@@ -52,13 +52,23 @@ export async function GET(request: NextRequest) {
         orderBy: [{ timeOfDay: "asc" }, { name: "asc" }],
       }),
 
-      // Events (last 90 days + next 90 days)
+      // Events (last 180 days + next 365 days, plus all recurring events)
       prisma.event.findMany({
         where: {
-          dateTime: {
-            gte: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000),
-            lte: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
-          },
+          AND: [
+            { OR: [{ userId }, { userId: null }] },
+            {
+              OR: [
+                {
+                  dateTime: {
+                    gte: new Date(Date.now() - 180 * 24 * 60 * 60 * 1000),
+                    lte: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+                  },
+                },
+                { recurrenceRule: { not: null } },
+              ],
+            },
+          ],
         },
         orderBy: { dateTime: "asc" },
       }),

@@ -8,11 +8,12 @@ import {
 import { getCurrentSemester } from "@/features/semesters/lib/current";
 import { getCalendarEntriesForSemester } from "@/features/semesters/lib/calendar-queries";
 import { generateOccurrences } from "@/features/attendance/lib/occurrences";
-import { formatDateOnly, isValidTimeZone } from "@/lib/timezone";
+import { formatDateOnly, getTodayInTimezone, isValidTimeZone } from "@/lib/timezone";
 import { getUserTimezone } from "@/lib/timezone-server";
 import {
+  expandLocalEventOccurrences,
   formatGoogleEventForCalendar,
-  formatLocalEventForCalendar,
+  type LocalCalendarEventInput,
 } from "@/features/calendar/lib/event-formatting";
 import type { CalendarEvent } from "@/types";
 
@@ -36,6 +37,7 @@ interface CalendarRequest {
     recurrenceRule?: string | null;
     recurrenceEnd?: string | null;
   }[];
+  deletedEventIds?: string[];
 }
 
 /**
@@ -55,16 +57,32 @@ export async function POST(request: NextRequest) {
         : await getUserTimezone(userId);
 
     const body: CalendarRequest = await request.json();
-    const { tasks: dexieTasks, events: dexieEvents } = body;
+    const { tasks: dexieTasks, events: dexieEvents, deletedEventIds = [] } = body;
 
-    // Fetch server-only data in parallel
-    const [activeSemester, assessments, googleConnected] = await Promise.all([
+    const queryStart = new Date(startDate.getTime() - 24 * 60 * 60 * 1000);
+    const queryEnd = new Date(endDate.getTime() + 24 * 60 * 60 * 1000);
+
+    // Fetch server-only data in parallel (including Postgres events created by AI/other tabs)
+    const [activeSemester, assessments, googleConnected, serverEvents] = await Promise.all([
       getCurrentSemester(userId),
       prisma.assessment.findMany({
         where: { date: { gte: startDate, lte: endDate } },
         include: { course: { select: { id: true, name: true, color: true } } },
       }),
       isGoogleCalendarConnected(userId),
+      prisma.event.findMany({
+        where: {
+          AND: [
+            { OR: [{ userId }, { userId: null }] },
+            {
+              OR: [
+                { dateTime: { gte: queryStart, lte: queryEnd } },
+                { recurrenceRule: { not: null }, dateTime: { lte: queryEnd } },
+              ],
+            },
+          ],
+        },
+      }).catch(() => []),
     ]);
 
     // Fetch class schedules and academic calendar entries for the active semester
@@ -181,9 +199,27 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Add events from Dexie
+    // Merge Postgres events with Dexie events (Dexie wins for unsaved/local edits; deletedEventIds excludes soft-deletes)
+    const rangeStartStr = getTodayInTimezone(timezone, startDate);
+    const rangeEndStr = getTodayInTimezone(timezone, endDate);
+    const deletedSet = new Set(deletedEventIds);
+    const mergedEvents = new Map<string, LocalCalendarEventInput>();
+
+    for (const event of serverEvents) {
+      if (!deletedSet.has(event.id)) {
+        mergedEvents.set(event.id, event);
+      }
+    }
     for (const event of dexieEvents) {
-      calendarEvents.push(formatLocalEventForCalendar(event, timezone));
+      if (!deletedSet.has(event.id)) {
+        mergedEvents.set(event.id, event);
+      }
+    }
+
+    for (const event of mergedEvents.values()) {
+      calendarEvents.push(
+        ...expandLocalEventOccurrences(event, rangeStartStr, rangeEndStr, timezone)
+      );
     }
 
     // Add Google Calendar events

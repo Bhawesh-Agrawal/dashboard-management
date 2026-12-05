@@ -129,7 +129,28 @@ export function useRoutines(): SyncRoutine[] {
 
 export function useEvents(filters?: { from?: string; to?: string }): SyncEvent[] {
   return useLiveQuery(async () => {
-    let events = await db.events.where("_deleted").equals(0).toArray();
+    const rawEvents = await db.events.where("_deleted").equals(0).toArray();
+    // Recover any rows previously written with snake_case columns from Realtime
+    let events: SyncEvent[] = [];
+    for (const e of rawEvents) {
+      const raw = e as SyncEvent & {
+        date_time?: string;
+        end_time?: string | null;
+        event_type?: string | null;
+        recurrence_rule?: string | null;
+        recurrence_end?: string | null;
+      };
+      const dateTime = e.dateTime || raw.date_time;
+      if (!dateTime) continue;
+      events.push({
+        ...e,
+        dateTime,
+        endTime: e.endTime ?? raw.end_time ?? null,
+        eventType: e.eventType ?? raw.event_type ?? "general",
+        recurrenceRule: e.recurrenceRule ?? raw.recurrence_rule ?? null,
+        recurrenceEnd: e.recurrenceEnd ?? raw.recurrence_end ?? null,
+      });
+    }
 
     if (filters?.from) {
       events = events.filter((e) => e.dateTime >= filters.from!);
@@ -140,6 +161,13 @@ export function useEvents(filters?: { from?: string; to?: string }): SyncEvent[]
 
     return events.sort((a, b) => new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime());
   }, [filters?.from, filters?.to]) ?? [];
+}
+
+export function useDeletedEventIds(): string[] {
+  return useLiveQuery(async () => {
+    const deleted = await db.events.where("_deleted").equals(1).toArray();
+    return deleted.map((e) => e.id);
+  }) ?? [];
 }
 
 export function useRoutineCompletions(routineId: string): { date: string; completedAt: string }[] {
@@ -641,9 +669,12 @@ export function useCreateEvent() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ table: "events", action: "upsert", data: event }),
     })
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) throw new Error(`Write failed: ${r.status}`);
+        return r.json();
+      })
       .then((serverEvent) => {
-        db.events.update(id, { dirty: 0 });
+        db.events.update(id, { dirty: 0, updatedAt: serverEvent.updatedAt ?? createdAt });
       })
       .catch(() => {});
 
@@ -696,9 +727,12 @@ export function useUpdateEvent() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ table: "events", action: "upsert", data: payload }),
     })
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) throw new Error(`Write failed: ${r.status}`);
+        return r.json();
+      })
       .then((serverEvent) => {
-        db.events.update(id, { dirty: 0, updatedAt: serverEvent.updatedAt });
+        db.events.update(id, { dirty: 0, updatedAt: serverEvent.updatedAt ?? updatedAt });
       })
       .catch(() => {});
   }, []);
@@ -714,8 +748,9 @@ export function useDeleteEvent() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ table: "events", action: "delete", data: { id } }),
     })
-      .then(() => {
-        db.events.delete(id);
+      .then((r) => {
+        if (!r.ok) throw new Error(`Delete failed: ${r.status}`);
+        return db.events.delete(id);
       })
       .catch(() => {});
   }, []);

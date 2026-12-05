@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  expandLocalEventOccurrences,
   extractRawEventId,
   formatGoogleEventForCalendar,
   formatLocalEventForCalendar,
@@ -111,6 +112,7 @@ describe("Calendar event timezone formatting", () => {
 
   it("extracts raw event IDs, validates timezones, and parses display dates safely", () => {
     expect(extractRawEventId("event-abc-123")).toBe("abc-123");
+    expect(extractRawEventId("event-abc-123::2026-12-12")).toBe("abc-123");
     expect(extractRawEventId("abc-123")).toBe("abc-123");
 
     expect(isValidTimeZone("Asia/Kathmandu")).toBe(true);
@@ -120,5 +122,52 @@ describe("Calendar event timezone formatting", () => {
     expect(displayDate.getFullYear()).toBe(2026);
     expect(displayDate.getMonth()).toBe(11);
     expect(displayDate.getDate()).toBe(5);
+  });
+
+  it("expands weekly, biweekly, and monthly recurring events in the target timezone", () => {
+    const start = localWallTimeToInstant("2026-12-05T20:20", "Asia/Kathmandu");
+    const end = localWallTimeToInstant("2026-12-05T22:20", "Asia/Kathmandu");
+
+    const weekly = expandLocalEventOccurrences(
+      {
+        id: "cf-1",
+        title: "Codeforces Round",
+        dateTime: start.toISOString(),
+        endTime: end.toISOString(),
+        recurrenceRule: "FREQ=WEEKLY;BYDAY=SA",
+        recurrenceEnd: localWallTimeToInstant("2026-12-19T23:59", "Asia/Kathmandu").toISOString(),
+      },
+      "2026-12-01",
+      "2026-12-31",
+      "Asia/Kathmandu"
+    );
+
+    expect(weekly.map((e) => e.date.slice(0, 10))).toEqual([
+      "2026-12-05",
+      "2026-12-12",
+      "2026-12-19",
+    ]);
+    expect(weekly.map((e) => e.id)).toEqual([
+      "event-cf-1",
+      "event-cf-1::2026-12-12",
+      "event-cf-1::2026-12-19",
+    ]);
+    expect(weekly.every((e) => e.time === "20:20" && e.endTime === "22:20")).toBe(true);
+
+    const biweekly = expandLocalEventOccurrences(
+      {
+        id: "bw-1",
+        title: "Biweekly Sync",
+        dateTime: start.toISOString(),
+        recurrenceRule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=SA",
+      },
+      "2026-12-01",
+      "2026-12-31",
+      "Asia/Kathmandu"
+    );
+    expect(biweekly.map((e) => e.date.slice(0, 10))).toEqual([
+      "2026-12-05",
+      "2026-12-19",
+    ]);
   });
 });

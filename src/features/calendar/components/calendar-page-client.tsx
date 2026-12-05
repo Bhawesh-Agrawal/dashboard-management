@@ -1,6 +1,6 @@
 "use client";
 
-import { useTasks, useEvents } from "@/lib/sync/hooks";
+import { useTasks, useEvents, useDeletedEventIds } from "@/lib/sync/hooks";
 import { CalendarView } from "@/features/calendar/components/calendar-view";
 
 export default function CalendarPageClient({
@@ -10,12 +10,14 @@ export default function CalendarPageClient({
 }) {
   const dexieTasks = useTasks();
   const dexieEvents = useEvents();
+  const deletedEventIds = useDeletedEventIds();
 
   // Pass Dexie data to CalendarView for local-first rendering
   return (
     <div>
       <CalendarView
         userTimezone={userTimezone}
+        deletedEventIds={deletedEventIds}
         externalTasks={dexieTasks.map((t) => ({
           id: t.id,
           title: t.title,

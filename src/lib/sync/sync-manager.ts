@@ -5,6 +5,133 @@ import { db, type SyncTask, type SyncCourse, type SyncNote, type SyncRoutine, ty
 
 type SyncableTable = "tasks" | "courses" | "notes" | "routines" | "events" | "attendance" | "classSchedules" | "assessments";
 
+const SNAKE_TO_CAMEL_FIELDS: Record<SyncableTable, Record<string, string>> = {
+  events: {
+    user_id: "userId",
+    date_time: "dateTime",
+    end_time: "endTime",
+    event_type: "eventType",
+    is_travel: "isTravel",
+    recurrence_rule: "recurrenceRule",
+    recurrence_end: "recurrenceEnd",
+    parent_event_id: "parentEventId",
+    created_at: "createdAt",
+    updated_at: "updatedAt",
+  },
+  tasks: {
+    user_id: "userId",
+    due_date: "dueDate",
+    course_id: "courseId",
+    project_id: "projectId",
+    domain_id: "domainId",
+    completed_at: "completedAt",
+    estimated_duration: "estimatedDuration",
+    sort_priority: "sortPriority",
+    created_at: "createdAt",
+    updated_at: "updatedAt",
+  },
+  courses: {
+    semester_id: "semesterId",
+    target_grade: "targetGrade",
+    attendance_mode: "attendanceMode",
+    manual_present: "manualPresent",
+    manual_total_classes: "manualTotalClasses",
+    created_at: "createdAt",
+    updated_at: "updatedAt",
+  },
+  notes: {
+    user_id: "userId",
+    source_type: "sourceType",
+    source_link: "sourceLink",
+    course_id: "courseId",
+    task_id: "taskId",
+    project_id: "projectId",
+    is_document_library_entry: "isDocumentLibraryEntry",
+    folder_id: "folderId",
+    document_type: "documentType",
+    s3_key: "s3Key",
+    s3_url: "s3Url",
+    file_size: "fileSize",
+    file_name: "fileName",
+    mime_type: "mimeType",
+    page_count: "pageCount",
+    thumbnail_url: "thumbnailUrl",
+    original_url: "originalUrl",
+    embed_html: "embedHtml",
+    extracted_text: "extractedText",
+    last_viewed_at: "lastViewedAt",
+    view_count: "viewCount",
+    is_pinned: "isPinned",
+    is_favorite: "isFavorite",
+    last_reviewed_at: "lastReviewedAt",
+    review_count: "reviewCount",
+    created_at: "createdAt",
+    updated_at: "updatedAt",
+  },
+  routines: {
+    user_id: "userId",
+    time_of_day: "timeOfDay",
+    specific_time: "specificTime",
+    streak_goal: "streakGoal",
+    active_days: "activeDays",
+    flow_trigger: "flowTrigger",
+    created_at: "createdAt",
+    updated_at: "updatedAt",
+  },
+  attendance: {
+    course_id: "courseId",
+  },
+  classSchedules: {
+    course_id: "courseId",
+    day_of_week: "dayOfWeek",
+    start_time: "startTime",
+    end_time: "endTime",
+    effective_start_date: "effectiveStartDate",
+    effective_end_date: "effectiveEndDate",
+  },
+  assessments: {
+    course_id: "courseId",
+    component_type: "componentType",
+    max_marks: "maxMarks",
+    obtained_marks: "obtainedMarks",
+  },
+};
+
+const PRESERVED_DENORMALIZED_FIELDS: Partial<Record<SyncableTable, string[]>> = {
+  tasks: ["courseName", "courseColor", "projectName", "projectColor"],
+  notes: ["courseName", "courseColor", "folderName", "folderType", "folderColor"],
+  classSchedules: ["courseName", "courseCode", "courseColor"],
+  assessments: ["courseName", "courseColor"],
+};
+
+/**
+ * Normalizes a Supabase Realtime (snake_case) or API record into the camelCase
+ * Dexie schema, preserving denormalized join fields from any existing local row.
+ */
+export function normalizeSyncRecord(
+  table: SyncableTable,
+  record: Record<string, unknown>,
+  existing?: Record<string, unknown> | null
+): Record<string, unknown> {
+  const map = SNAKE_TO_CAMEL_FIELDS[table];
+  const out: Record<string, unknown> = {};
+
+  for (const [key, value] of Object.entries(record)) {
+    const mappedKey = map[key] ?? key;
+    if (!(mappedKey in out) || value !== undefined) {
+      out[mappedKey] = value;
+    }
+  }
+
+  for (const field of PRESERVED_DENORMALIZED_FIELDS[table] ?? []) {
+    if (out[field] === undefined && existing && existing[field] !== undefined) {
+      out[field] = existing[field];
+    }
+  }
+
+  return out;
+}
+
 /**
  * Checks whether a local entity has unpushed modifications or is in a pending sync state.
  * Real schema dirty markers:
@@ -446,9 +573,13 @@ class SyncManager {
     }
 
     // INSERT or UPDATE
-    const incoming = record as unknown as Record<string, unknown>;
-    const incomingUpdatedAt = incoming.updatedAt as string | undefined;
     const local = await dexieTable.get(id);
+    const incoming = normalizeSyncRecord(
+      table,
+      record,
+      local as unknown as Record<string, unknown> | undefined
+    );
+    const incomingUpdatedAt = incoming.updatedAt as string | undefined;
 
     if (!local) {
       // New from another device — upsert

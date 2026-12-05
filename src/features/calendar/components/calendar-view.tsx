@@ -35,6 +35,7 @@ import { useDeleteEvent } from "@/lib/sync/hooks";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { groupDayEvents } from "@/features/calendar/lib/calendar-selection";
 import {
+  expandLocalEventOccurrences,
   extractRawEventId,
   parseCalendarDisplayDate,
 } from "@/features/calendar/lib/event-formatting";
@@ -211,7 +212,8 @@ export function TimeEventBlock({
 }) {
   const style = getEventStyle(event);
   const startMin = parseTime(event.time);
-  const endMin = event.endTime ? parseTime(event.endTime) : startMin + 60;
+  const rawEndMin = event.endTime ? parseTime(event.endTime) : startMin + 60;
+  const endMin = event.endTime && rawEndMin < startMin ? 24 * 60 : rawEndMin;
   const durationMin = Math.max(endMin - startMin, 30);
 
   const topPx = (startMin / 60) * slotHeight;
@@ -1309,10 +1311,12 @@ function CalendarLegend() {
 
 export function CalendarView({
   userTimezone,
+  deletedEventIds,
   externalTasks,
   externalEvents,
 }: {
   userTimezone?: string;
+  deletedEventIds?: string[];
   externalTasks?: { id: string; title: string; dueDate: string | null; courseId: string | null; courseName: string | null; courseColor: string | null }[];
   externalEvents?: {
     id: string;
@@ -1334,7 +1338,7 @@ export function CalendarView({
       ? Intl.DateTimeFormat().resolvedOptions().timeZone
       : undefined);
   const [view, setView] = useState<CalendarViewType>("week");
-  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [serverEvents, setServerEvents] = useState<CalendarEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [today] = useState(() => new Date());
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
@@ -1375,11 +1379,21 @@ export function CalendarView({
     return () => window.removeEventListener("open-event-creation", handler);
   }, []);
 
-  // Fetch events for current view range — uses Dexie data when available
+  // Keep latest external data in refs for server sync request without re-fetching on every keystroke/edit
+  const externalTasksRef = useRef(externalTasks);
+  const externalEventsRef = useRef(externalEvents);
+  const deletedEventIdsRef = useRef(deletedEventIds);
+  useEffect(() => {
+    externalTasksRef.current = externalTasks;
+    externalEventsRef.current = externalEvents;
+    deletedEventIdsRef.current = deletedEventIds;
+  }, [externalTasks, externalEvents, deletedEventIds]);
+  const hasExternalSource = Boolean(externalTasks || externalEvents);
+
+  // Fetch server-sourced events (classes, assessments, Google Calendar, Postgres-only events)
   const fetchEvents = useCallback(async (year: number, month: number) => {
-    setLoading(true);
     const startOfMonth = new Date(year, month - 1, 1);
-    const endOfMonth = new Date(year, month + 2, 0);
+    const endOfMonth = new Date(year, month + 2, 0, 23, 59, 59, 999);
 
     const startStr = toDateStr(startOfMonth);
     const endStr = toDateStr(endOfMonth);
@@ -1398,8 +1412,7 @@ export function CalendarView({
         setAcademicOffline(true);
       });
 
-    // If external data is provided (from Dexie), use the sync API route
-    if (externalTasks || externalEvents) {
+    if (hasExternalSource) {
       try {
         const tzParam = effectiveTimezone
           ? `&tz=${encodeURIComponent(effectiveTimezone)}`
@@ -1411,14 +1424,15 @@ export function CalendarView({
             credentials: "include",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              tasks: externalTasks ?? [],
-              events: externalEvents ?? [],
+              tasks: externalTasksRef.current ?? [],
+              events: externalEventsRef.current ?? [],
+              deletedEventIds: deletedEventIdsRef.current ?? [],
             }),
           }
         );
         if (res.ok) {
           const data = await res.json();
-          setEvents(data.events as CalendarEvent[]);
+          setServerEvents(data.events as CalendarEvent[]);
         }
       } catch (error) {
         console.error("Failed to fetch calendar events:", error);
@@ -1429,11 +1443,11 @@ export function CalendarView({
         startOfMonth.toISOString(),
         endOfMonth.toISOString()
       );
-      setEvents(result.events as unknown as CalendarEvent[]);
+      setServerEvents(result.events as unknown as CalendarEvent[]);
     }
     await academicPromise;
     setLoading(false);
-  }, [externalTasks, externalEvents, effectiveTimezone]);
+  }, [hasExternalSource, effectiveTimezone]);
 
   const handleEditCalendarEvent = useCallback(
     (calendarEvent: CalendarEvent) => {
@@ -1477,6 +1491,73 @@ export function CalendarView({
     return academicEntriesToCalendarEvents(academicEntries, rangeStart, rangeEnd);
   }, [showAcademic, academicEntries, currentYear, currentMonth]);
 
+  // Merge local Dexie events/tasks (instant & offline-safe) with server events (classes, assessments, Google Calendar, Postgres-only)
+  const events = useMemo(() => {
+    if (!hasExternalSource) {
+      return serverEvents;
+    }
+
+    const rangeStartStr = toDateStr(new Date(currentYear, currentMonth - 1, 1));
+    const rangeEndStr = toDateStr(new Date(currentYear, currentMonth + 2, 0));
+    const localEventIds = new Set((externalEvents ?? []).map((e) => e.id));
+    const deletedSet = new Set(deletedEventIds ?? []);
+    const localTaskIds = new Set((externalTasks ?? []).map((t) => t.id));
+
+    const merged: CalendarEvent[] = [];
+
+    // Keep server-sourced items (classes, assessments, Google, plus any Postgres-only events not in Dexie)
+    for (const ev of serverEvents) {
+      if (ev.id.startsWith("task-")) {
+        const rawTaskId = ev.id.slice("task-".length);
+        if (localTaskIds.has(rawTaskId)) continue;
+      }
+      if (ev.id.startsWith("event-")) {
+        const rawEventId = extractRawEventId(ev.id);
+        if (localEventIds.has(rawEventId) || deletedSet.has(rawEventId)) continue;
+      }
+      merged.push(ev);
+    }
+
+    // Add live Dexie tasks
+    for (const task of externalTasks ?? []) {
+      if (!task.dueDate) continue;
+      merged.push({
+        id: `task-${task.id}`,
+        title: task.title,
+        date: task.dueDate,
+        type: "task",
+        courseId: task.courseId || undefined,
+        courseName: task.courseName || undefined,
+        courseColor: task.courseColor || undefined,
+      });
+    }
+
+    // Add live Dexie events formatted in user's timezone (with recurring expansion)
+    for (const ev of externalEvents ?? []) {
+      if (deletedSet.has(ev.id)) continue;
+      merged.push(
+        ...expandLocalEventOccurrences(ev, rangeStartStr, rangeEndStr, effectiveTimezone)
+      );
+    }
+
+    merged.sort((a, b) => {
+      const dateCompare = a.date.localeCompare(b.date);
+      if (dateCompare !== 0) return dateCompare;
+      return (a.time || "").localeCompare(b.time || "");
+    });
+
+    return merged;
+  }, [
+    hasExternalSource,
+    serverEvents,
+    externalEvents,
+    externalTasks,
+    deletedEventIds,
+    currentYear,
+    currentMonth,
+    effectiveTimezone,
+  ]);
+
   // Events by date map (academic entries first so all-day strips show them prominently)
   const eventsByDate = useMemo(() => {
     const map: Record<string, CalendarEvent[]> = {};
@@ -1504,11 +1585,13 @@ export function CalendarView({
     if (view === "week") {
       const newStart = addDays(weekStart, -7);
       setWeekStart(newStart);
+      setSelectedDate(newStart);
       setCurrentMonth(newStart.getMonth());
       setCurrentYear(newStart.getFullYear());
     } else if (view === "day") {
       const newDate = addDays(selectedDate, -1);
       setSelectedDate(newDate);
+      setWeekStart(getWeekStart(newDate));
       setCurrentMonth(newDate.getMonth());
       setCurrentYear(newDate.getFullYear());
     } else {
@@ -1523,11 +1606,13 @@ export function CalendarView({
     if (view === "week") {
       const newStart = addDays(weekStart, 7);
       setWeekStart(newStart);
+      setSelectedDate(newStart);
       setCurrentMonth(newStart.getMonth());
       setCurrentYear(newStart.getFullYear());
     } else if (view === "day") {
       const newDate = addDays(selectedDate, 1);
       setSelectedDate(newDate);
+      setWeekStart(getWeekStart(newDate));
       setCurrentMonth(newDate.getMonth());
       setCurrentYear(newDate.getFullYear());
     } else {
@@ -1548,12 +1633,10 @@ export function CalendarView({
 
   function handleSelectDate(date: Date) {
     setSelectedDate(date);
+    setWeekStart(getWeekStart(date));
     setCurrentMonth(date.getMonth());
     setCurrentYear(date.getFullYear());
     setShowDetailPanel(true);
-    if (view === "month") {
-      setShowDetailPanel(true);
-    }
   }
 
   function handleMiniCalendarMonthChange(delta: number) {

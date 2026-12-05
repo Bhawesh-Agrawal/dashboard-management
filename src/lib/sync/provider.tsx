@@ -83,9 +83,13 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         // Subscribe to Supabase Realtime
         unsubscribeRef.current = subscribeToRealtime();
 
-        // Push any dirty rows from previous offline sessions
+        // Push any dirty rows from previous offline sessions and refresh clean rows from server
         if (navigator.onLine) {
-          syncManager.pushDirtyRows();
+          if (taskCount > 0) {
+            void syncManager.pullAll().catch(() => {});
+          } else {
+            void syncManager.pushDirtyRows();
+          }
         }
       } catch (error) {
         console.error("[SyncProvider] Init failed:", error);

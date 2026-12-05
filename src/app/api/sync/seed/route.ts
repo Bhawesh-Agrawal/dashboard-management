@@ -207,11 +207,15 @@ export async function GET(request: NextRequest) {
       userId: e.userId,
       title: e.title,
       dateTime: e.dateTime.toISOString(),
+      endTime: e.endTime?.toISOString() ?? null,
       location: e.location,
       notes: e.notes,
       eventType: e.eventType,
+      recurrenceRule: e.recurrenceRule,
+      recurrenceEnd: e.recurrenceEnd?.toISOString() ?? null,
+      parentEventId: e.parentEventId,
       createdAt: e.createdAt.toISOString(),
-      updatedAt: e.createdAt.toISOString(), // Events don't have updatedAt, use createdAt
+      updatedAt: e.updatedAt.toISOString(),
     }));
 
     // Transform routine completions

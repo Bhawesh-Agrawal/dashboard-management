@@ -2,6 +2,7 @@ import { logout } from "@/features/auth/lib/actions";
 import { LogOut } from "lucide-react";
 import Link from "next/link";
 import { getNavItems } from "@/config/navigation";
+import { SyncStatusIndicator } from "@/components/layout/sync-status-indicator";
 
 export const revalidate = 0;
 
@@ -17,7 +18,10 @@ const groups: Array<{ label: string; key: string }> = [
 export default function MorePage() {
   return (
     <div className="space-y-6">
-      <h1 className="page-heading">More</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="page-heading">More</h1>
+        <SyncStatusIndicator />
+      </div>
 
       {groups.map((group) => {
         const items = moreItems.filter((item) => item.group === group.key);

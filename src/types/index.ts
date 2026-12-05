@@ -129,6 +129,11 @@ export type CalendarEvent = {
   courseName?: string;
   courseColor?: string;
   location?: string;
+  notes?: string;
+  dateTime?: string;
+  endDateTime?: string;
+  recurrenceRule?: string;
+  recurrenceEnd?: string;
   isBirthday?: boolean;
   academicMeta?: {
     entryId: string;

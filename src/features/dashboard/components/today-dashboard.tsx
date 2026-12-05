@@ -153,83 +153,104 @@ export function TodayDashboard({
     }
   };
 
+  const urgentAcademicLines = (todayAcademicLines ?? []).filter(
+    (line) => line.startsWith("Today") || line.startsWith("Tomorrow")
+  );
+  const semesterCountdownLines = (todayAcademicLines ?? []).filter(
+    (line) => !line.startsWith("Today") && !line.startsWith("Tomorrow")
+  );
+
   return (
     <div className="space-y-6">
-      {todayAcademicLines && todayAcademicLines.length > 0 && (
+      {urgentAcademicLines.length > 0 && (
         <div className="rounded-lg border border-border bg-card px-4 py-3 text-sm space-y-1">
-          {todayAcademicLines.map((line, i) => (
+          <p className="section-label">Academic Calendar</p>
+          {urgentAcademicLines.map((line, i) => (
             <p key={i} className="text-foreground">
               {line}
             </p>
           ))}
         </div>
       )}
-      <div className="flex items-center justify-end gap-2">
-        <Link
-          href="/trips/new"
-          prefetch={false}
-          className="inline-flex min-h-[44px] items-center rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
-        >
-          Add ticket
-        </Link>
-        <Link
-          href={`/ask?prompt=${encodeURIComponent("What does my day look like?")}`}
-          prefetch={false}
-          className="inline-flex min-h-[44px] items-center rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
-        >
-          Ask about today
-        </Link>
-      </div>
       <NextTripCard nextTrip={nextTrip} />
       {weatherSlot ?? <WeatherTodayCard weather={weatherSummary} />}
       <BriefTodayCard summary={briefSummary} />
-      {data.hasCurrentSemester === false && data.upcomingSemester && !data.upcomingSemester.hasTimetable ? (
-        <div className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-foreground">
-            Semester starts in {data.upcomingSemester.daysUntilStart}{" "}
-            {data.upcomingSemester.daysUntilStart === 1 ? "day" : "days"}, timetable not added yet
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/semesters/setup"
-              className="inline-flex items-center justify-center rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 min-h-[44px]"
-            >
-              Setup semester
-            </Link>
-            <Link
-              href={`/semesters/${data.upcomingSemester.id}/timetable`}
-              className="inline-flex items-center justify-center rounded-md border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-accent min-h-[44px]"
-            >
-              Add timetable
-            </Link>
-            <Link
-              href={`/semesters/${data.upcomingSemester.id}/calendar`}
-              className="inline-flex items-center justify-center rounded-md border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-accent min-h-[44px]"
-            >
-              Academic calendar
-            </Link>
-          </div>
-        </div>
-      ) : (
-        data.hasCurrentSemester === false &&
-        !data.upcomingSemester && (
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm">
-            <span className="text-muted-foreground">No active semester</span>
-            <Link
-              href="/semesters/setup"
-              className="font-medium text-primary hover:underline min-h-[44px] inline-flex items-center"
-            >
-              Add semester
-            </Link>
-          </div>
-        )
-      )}
       <DashboardGrid
         mainWidgets={layout.main}
         sidebarWidgets={layout.sidebar}
         hiddenWidgets={hiddenWidgets}
         renderWidget={renderWidget}
       />
+      {(semesterCountdownLines.length > 0 ||
+        (data.hasCurrentSemester === false &&
+          data.upcomingSemester &&
+          !data.upcomingSemester.hasTimetable) ||
+        (data.hasCurrentSemester === false && !data.upcomingSemester)) && (
+        <div className="space-y-3">
+          {semesterCountdownLines.length > 0 && (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm">
+              <div className="space-y-0.5">
+                <p className="section-label">Upcoming Semester</p>
+                {semesterCountdownLines.map((line, i) => (
+                  <p key={i} className="text-foreground">
+                    {line}
+                  </p>
+                ))}
+              </div>
+              <Link
+                href="/semesters"
+                prefetch={false}
+                className="text-xs font-medium text-primary hover:underline min-h-[44px] inline-flex items-center shrink-0"
+              >
+                Semesters
+              </Link>
+            </div>
+          )}
+          {data.hasCurrentSemester === false &&
+          data.upcomingSemester &&
+          !data.upcomingSemester.hasTimetable ? (
+            <div className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-foreground">
+                Semester starts in {data.upcomingSemester.daysUntilStart}{" "}
+                {data.upcomingSemester.daysUntilStart === 1 ? "day" : "days"}, timetable not added yet
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/semesters/setup"
+                  className="inline-flex items-center justify-center rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 min-h-[44px]"
+                >
+                  Setup semester
+                </Link>
+                <Link
+                  href={`/semesters/${data.upcomingSemester.id}/timetable`}
+                  className="inline-flex items-center justify-center rounded-md border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-accent min-h-[44px]"
+                >
+                  Add timetable
+                </Link>
+                <Link
+                  href={`/semesters/${data.upcomingSemester.id}/calendar`}
+                  className="inline-flex items-center justify-center rounded-md border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-accent min-h-[44px]"
+                >
+                  Academic calendar
+                </Link>
+              </div>
+            </div>
+          ) : (
+            data.hasCurrentSemester === false &&
+            !data.upcomingSemester && (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm">
+                <span className="text-muted-foreground">No active semester</span>
+                <Link
+                  href="/semesters/setup"
+                  className="font-medium text-primary hover:underline min-h-[44px] inline-flex items-center"
+                >
+                  Add semester
+                </Link>
+              </div>
+            )
+          )}
+        </div>
+      )}
     </div>
   );
 }

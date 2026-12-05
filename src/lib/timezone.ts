@@ -85,6 +85,87 @@ export function getTimeInTimezone(
   };
 }
 
+function getTzParts(date: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? "0");
+  const rawHour = get("hour");
+  return {
+    year: get("year"),
+    month: get("month"),
+    day: get("day"),
+    hour: rawHour === 24 ? 0 : rawHour,
+    minute: get("minute"),
+    second: get("second"),
+  };
+}
+
+/**
+ * Checks whether a string is a valid IANA time zone identifier.
+ */
+export function isValidTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Converts a local wall-clock timestamp ("YYYY-MM-DDTHH:mm") in `timeZone`
+ * to a UTC Date instant, handling half-hour/45-minute offsets and DST transitions.
+ */
+export function localWallTimeToInstant(
+  localIso: string,
+  timeZone: string = DEFAULT_TIMEZONE
+): Date {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(localIso.trim());
+  if (!match) {
+    throw new Error(`Invalid local wall time: ${localIso}`);
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6] ?? "0");
+
+  const targetUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
+  let guessMs = targetUtcMs;
+  for (let i = 0; i < 3; i++) {
+    const p = getTzParts(new Date(guessMs), timeZone);
+    const actualAsUtcMs = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+    const diffMs = targetUtcMs - actualAsUtcMs;
+    if (diffMs === 0) break;
+    guessMs += diffMs;
+  }
+
+  return new Date(guessMs);
+}
+
+/**
+ * Formats a Date or ISO timestamp into a "YYYY-MM-DDTHH:mm" wall-clock string
+ * in `timeZone` (suitable for `<input type="datetime-local">`).
+ */
+export function instantToLocalWallTime(
+  input: Date | string,
+  timeZone: string = DEFAULT_TIMEZONE
+): string {
+  const date = typeof input === "string" ? new Date(input) : input;
+  const p = getTzParts(date, timeZone);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
+}
+
 export type ClassTimingStatus = "upcoming" | "in_progress" | "ended";
 
 /**

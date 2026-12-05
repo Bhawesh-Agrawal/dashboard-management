@@ -651,6 +651,59 @@ export function useCreateEvent() {
   }, []);
 }
 
+export function useUpdateEvent() {
+  return useCallback(async (
+    id: string,
+    updates: Partial<{
+      title: string;
+      dateTime: string;
+      endTime: string | null;
+      location: string | null;
+      notes: string | null;
+      eventType: string;
+      recurrenceRule: string | null;
+      recurrenceEnd: string | null;
+    }>
+  ) => {
+    const updatedAt = nowIso();
+    const count = await db.events.update(id, { ...updates, dirty: 1, updatedAt });
+
+    let payload = await db.events.get(id);
+    if (!count || !payload) {
+      payload = {
+        id,
+        userId: null,
+        title: updates.title ?? "",
+        dateTime: updates.dateTime ?? updatedAt,
+        endTime: updates.endTime ?? null,
+        location: updates.location ?? null,
+        notes: updates.notes ?? null,
+        eventType: updates.eventType ?? "general",
+        recurrenceRule: updates.recurrenceRule ?? null,
+        recurrenceEnd: updates.recurrenceEnd ?? null,
+        parentEventId: null,
+        createdAt: updatedAt,
+        updatedAt,
+        dirty: 1,
+        _deleted: 0,
+      };
+      await db.events.put(payload);
+    }
+
+    fetch("/api/sync/write", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ table: "events", action: "upsert", data: payload }),
+    })
+      .then((r) => r.json())
+      .then((serverEvent) => {
+        db.events.update(id, { dirty: 0, updatedAt: serverEvent.updatedAt });
+      })
+      .catch(() => {});
+  }, []);
+}
+
 export function useDeleteEvent() {
   return useCallback(async (id: string) => {
     await db.events.update(id, { _deleted: 1, dirty: 1 });

@@ -65,6 +65,8 @@ interface TripReviewClientProps {
     mimeType: string;
   } | null;
   onSaveTrip?: (payload: SaveTripPayload) => Promise<{ tripId: string }>;
+  onDiscard?: () => void;
+  compact?: boolean;
 }
 
 function makeEmptySegment(tz: string): EditableSegment {
@@ -96,6 +98,8 @@ export function TripReviewClient({
   userTimezone,
   initialFile = null,
   onSaveTrip,
+  onDiscard,
+  compact = false,
 }: TripReviewClientProps) {
   const router = useRouter();
   const [consentEnabled, setConsentEnabled] = useState(
@@ -355,7 +359,7 @@ export function TripReviewClient({
     ) : null;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 pb-24">
+    <div className={compact ? "space-y-5" : "mx-auto max-w-2xl space-y-5 pb-24"}>
       <TicketAiConsentDialog
         open={showConsentDialog}
         onAccept={() => void handleAcceptConsent()}
@@ -783,7 +787,7 @@ export function TripReviewClient({
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button
           type="button"
-          onClick={() => router.push("/trips")}
+          onClick={() => (onDiscard ? onDiscard() : router.push("/trips"))}
           className="min-h-[44px] rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors"
         >
           Discard

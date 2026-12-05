@@ -8,7 +8,12 @@ import {
 import { getCurrentSemester } from "@/features/semesters/lib/current";
 import { getCalendarEntriesForSemester } from "@/features/semesters/lib/calendar-queries";
 import { generateOccurrences } from "@/features/attendance/lib/occurrences";
-import { formatDateOnly } from "@/lib/timezone";
+import { formatDateOnly, isValidTimeZone } from "@/lib/timezone";
+import { getUserTimezone } from "@/lib/timezone-server";
+import {
+  formatGoogleEventForCalendar,
+  formatLocalEventForCalendar,
+} from "@/features/calendar/lib/event-formatting";
 import type { CalendarEvent } from "@/types";
 
 interface CalendarRequest {
@@ -24,8 +29,12 @@ interface CalendarRequest {
     id: string;
     title: string;
     dateTime: string;
+    endTime?: string | null;
     location: string | null;
+    notes?: string | null;
     eventType: string | null;
+    recurrenceRule?: string | null;
+    recurrenceEnd?: string | null;
   }[];
 }
 
@@ -39,6 +48,11 @@ export async function POST(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const startDate = new Date(searchParams.get("start") || new Date().toISOString());
     const endDate = new Date(searchParams.get("end") || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString());
+    const requestedTz = searchParams.get("tz");
+    const timezone =
+      requestedTz && isValidTimeZone(requestedTz)
+        ? requestedTz
+        : await getUserTimezone(userId);
 
     const body: CalendarRequest = await request.json();
     const { tasks: dexieTasks, events: dexieEvents } = body;
@@ -169,29 +183,12 @@ export async function POST(request: NextRequest) {
 
     // Add events from Dexie
     for (const event of dexieEvents) {
-      calendarEvents.push({
-        id: `event-${event.id}`,
-        title: event.title,
-        date: event.dateTime,
-        time: new Date(event.dateTime).toTimeString().slice(0, 5),
-        type: "event",
-        location: event.location ?? undefined,
-      });
+      calendarEvents.push(formatLocalEventForCalendar(event, timezone));
     }
 
     // Add Google Calendar events
     for (const event of googleEvents) {
-      calendarEvents.push({
-        id: `google-${event.id}`,
-        title: event.title,
-        date: event.start.toISOString(),
-        time: event.isAllDay ? undefined : event.start.toTimeString().slice(0, 5),
-        endTime: event.isAllDay ? undefined : event.end?.toTimeString().slice(0, 5),
-        type: event.isBirthday ? "birthday" : "event",
-        location: event.location ?? undefined,
-        courseName: event.isBirthday ? "Birthday" : event.calendarName,
-        courseColor: event.isBirthday ? undefined : event.calendarColor ?? undefined,
-      });
+      calendarEvents.push(formatGoogleEventForCalendar(event, timezone));
     }
 
     // Sort by date then time

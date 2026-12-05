@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { EventType } from "@prisma/client";
 import { getCurrentUserId, UnauthorizedError } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -255,6 +256,19 @@ async function handleUpsert(
 
     case "events": {
       const { id, dirty: _dirtyE, _deleted: _deletedE, ...eventData } = data;
+      const existing = await prisma.event.findUnique({
+        where: { id: id as string },
+        select: { id: true, userId: true },
+      });
+      if (existing && existing.userId && existing.userId !== userId) {
+        throw new UnauthorizedError();
+      }
+
+      const endTimeVal = eventData.endTime ? new Date(eventData.endTime as string) : null;
+      const recurrenceEndVal = eventData.recurrenceEnd
+        ? new Date(eventData.recurrenceEnd as string)
+        : null;
+
       const event = await prisma.event.upsert({
         where: { id: id as string },
         create: {
@@ -262,20 +276,27 @@ async function handleUpsert(
           userId,
           title: eventData.title as string,
           dateTime: new Date(eventData.dateTime as string),
-          location: eventData.location as string | undefined,
-          notes: eventData.notes as string | undefined,
+          endTime: endTimeVal,
+          location: (eventData.location as string | null) ?? null,
+          notes: (eventData.notes as string | null) ?? null,
           eventType: (eventData.eventType as "general" | "birthday" | "class" | "assessment") ?? "general",
+          recurrenceRule: (eventData.recurrenceRule as string | null) ?? null,
+          recurrenceEnd: recurrenceEndVal,
+          parentEventId: (eventData.parentEventId as string | null) ?? null,
         },
         update: {
           title: eventData.title as string,
           dateTime: new Date(eventData.dateTime as string),
-          location: eventData.location as string | undefined,
-          notes: eventData.notes as string | undefined,
-          eventType: eventData.eventType as any,
+          endTime: endTimeVal,
+          location: (eventData.location as string | null) ?? null,
+          notes: (eventData.notes as string | null) ?? null,
+          eventType: (eventData.eventType as EventType | undefined) ?? undefined,
+          recurrenceRule: (eventData.recurrenceRule as string | null) ?? null,
+          recurrenceEnd: recurrenceEndVal,
         },
       });
 
-      return { updatedAt: event.createdAt.toISOString() };
+      return { updatedAt: event.updatedAt.toISOString() };
     }
 
     default:
@@ -325,7 +346,9 @@ async function handleDelete(
       await prisma.routine.delete({ where: { id } });
       break;
     case "events":
-      await prisma.event.delete({ where: { id } });
+      await prisma.event.deleteMany({
+        where: { id, OR: [{ userId }, { userId: null }] },
+      });
       break;
     default:
       throw new Error(`Unknown table: ${table}`);

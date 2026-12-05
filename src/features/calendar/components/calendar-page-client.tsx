@@ -3,7 +3,11 @@
 import { useTasks, useEvents } from "@/lib/sync/hooks";
 import { CalendarView } from "@/features/calendar/components/calendar-view";
 
-export default function CalendarPageClient() {
+export default function CalendarPageClient({
+  userTimezone,
+}: {
+  userTimezone?: string;
+}) {
   const dexieTasks = useTasks();
   const dexieEvents = useEvents();
 
@@ -11,6 +15,7 @@ export default function CalendarPageClient() {
   return (
     <div>
       <CalendarView
+        userTimezone={userTimezone}
         externalTasks={dexieTasks.map((t) => ({
           id: t.id,
           title: t.title,
@@ -23,8 +28,12 @@ export default function CalendarPageClient() {
           id: e.id,
           title: e.title,
           dateTime: e.dateTime,
+          endTime: e.endTime,
           location: e.location,
+          notes: e.notes,
           eventType: e.eventType,
+          recurrenceRule: e.recurrenceRule,
+          recurrenceEnd: e.recurrenceEnd,
         }))}
       />
     </div>

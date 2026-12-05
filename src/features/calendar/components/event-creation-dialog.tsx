@@ -1,14 +1,32 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useCreateEvent } from "@/lib/sync/hooks";
+import { useCreateEvent, useUpdateEvent } from "@/lib/sync/hooks";
 import { X, CalendarDays, Clock, MapPin, Repeat, Calendar } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
+  instantToLocalWallTime,
+  localWallTimeToInstant,
+} from "@/lib/timezone";
+import { toDateStr } from "@/features/calendar/lib/date-utils";
+import {
   attachTravelMetadataToEventAction,
   getDocumentLibraryChoicesAction,
+  getEventTravelMetadataAction,
+  updateEventTravelMetadataAction,
   type DocumentLibraryChoice,
 } from "@/features/briefs/lib/travel";
+
+export interface EditableCalendarEvent {
+  id: string;
+  title: string;
+  dateTime: string;
+  endTime?: string | null;
+  location?: string | null;
+  notes?: string | null;
+  recurrenceRule?: string | null;
+  recurrenceEnd?: string | null;
+}
 
 interface EventFormData {
   title: string;
@@ -25,6 +43,8 @@ interface EventCreationDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selectedDate?: Date;
+  userTimezone?: string;
+  eventToEdit?: EditableCalendarEvent | null;
 }
 
 const RECURRENCE_OPTIONS = [
@@ -37,16 +57,56 @@ const RECURRENCE_OPTIONS = [
 
 const DAYS_OF_WEEK = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
+function wallTimeToIso(localDateTime: string, timeZone?: string): string {
+  if (timeZone) {
+    return localWallTimeToInstant(localDateTime, timeZone).toISOString();
+  }
+  return new Date(localDateTime).toISOString();
+}
+
+function isoToWallTime(iso: string, timeZone?: string): string {
+  if (timeZone) {
+    return instantToLocalWallTime(iso, timeZone);
+  }
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function parseRecurrenceRule(rule?: string | null): {
+  recurrence: EventFormData["recurrence"];
+  customRecurrence: string;
+} {
+  if (!rule) {
+    return { recurrence: "none", customRecurrence: "FREQ=WEEKLY;BYDAY=MO" };
+  }
+  if (/^FREQ=WEEKLY;BYDAY=[A-Z]{2}$/.test(rule)) {
+    return { recurrence: "weekly", customRecurrence: "FREQ=WEEKLY;BYDAY=MO" };
+  }
+  if (/^FREQ=WEEKLY;INTERVAL=2;BYDAY=[A-Z]{2}$/.test(rule)) {
+    return { recurrence: "biweekly", customRecurrence: "FREQ=WEEKLY;BYDAY=MO" };
+  }
+  if (/^FREQ=MONTHLY;BYMONTHDAY=\d+$/.test(rule)) {
+    return { recurrence: "monthly", customRecurrence: "FREQ=WEEKLY;BYDAY=MO" };
+  }
+  return { recurrence: "custom", customRecurrence: rule };
+}
+
 export function EventCreationDialog({
   open,
   onOpenChange,
   selectedDate,
+  userTimezone,
+  eventToEdit,
 }: EventCreationDialogProps) {
   const createEvent = useCreateEvent();
+  const updateEvent = useUpdateEvent();
+  const isEditMode = Boolean(eventToEdit);
   const [loading, setLoading] = useState(false);
   const [isTravel, setIsTravel] = useState(false);
   const [docChoices, setDocChoices] = useState<DocumentLibraryChoice[]>([]);
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
+  const [travelLoaded, setTravelLoaded] = useState(false);
   const [formData, setFormData] = useState<EventFormData>({
     title: "",
     dateTime: "",
@@ -58,29 +118,80 @@ export function EventCreationDialog({
     recurrenceEnd: "",
   });
 
-  // Set default date/time when dialog opens
+  // Populate form when dialog opens (edit mode vs create mode)
   useEffect(() => {
-    if (open) {
-      const now = selectedDate || new Date();
-      const dateStr = now.toISOString().slice(0, 10);
-      const timeStr = "09:00";
-      const endTimeStr = "10:00";
-      setFormData(prev => ({
-        ...prev,
-        dateTime: `${dateStr}T${timeStr}`,
-        endTime: `${dateStr}T${endTimeStr}`,
-      }));
+    if (!open) return;
+
+    if (eventToEdit) {
+      const startWall = isoToWallTime(eventToEdit.dateTime, userTimezone);
+      const endWall = eventToEdit.endTime
+        ? isoToWallTime(eventToEdit.endTime, userTimezone)
+        : "";
+      const { recurrence, customRecurrence } = parseRecurrenceRule(
+        eventToEdit.recurrenceRule
+      );
+      const recurrenceEnd = eventToEdit.recurrenceEnd
+        ? isoToWallTime(eventToEdit.recurrenceEnd, userTimezone).slice(0, 10)
+        : "";
+
+      setFormData({
+        title: eventToEdit.title,
+        dateTime: startWall,
+        endTime: endWall,
+        location: eventToEdit.location ?? "",
+        notes: eventToEdit.notes ?? "",
+        recurrence,
+        customRecurrence,
+        recurrenceEnd,
+      });
+      setTravelLoaded(false);
+      let active = true;
+      void Promise.all([
+        getEventTravelMetadataAction(eventToEdit.id),
+        getDocumentLibraryChoicesAction(),
+      ])
+        .then(([meta, choices]) => {
+          if (!active) return;
+          setIsTravel(meta.isTravel);
+          setSelectedNoteIds(meta.noteIds);
+          setDocChoices(choices);
+          setTravelLoaded(true);
+        })
+        .catch(() => {
+          if (!active) return;
+          setTravelLoaded(false);
+        });
+      return () => {
+        active = false;
+      };
     }
-  }, [open, selectedDate]);
+
+    const now = selectedDate || new Date();
+    const dateStr = toDateStr(now);
+    setIsTravel(false);
+    setSelectedNoteIds([]);
+    setTravelLoaded(false);
+    setFormData({
+      title: "",
+      dateTime: `${dateStr}T09:00`,
+      endTime: `${dateStr}T10:00`,
+      location: "",
+      notes: "",
+      recurrence: "none",
+      customRecurrence: "FREQ=WEEKLY;BYDAY=MO",
+      recurrenceEnd: "",
+    });
+  }, [open, selectedDate, eventToEdit, userTimezone]);
 
   function buildRRule(): string | null {
     if (formData.recurrence === "none") return null;
-    
+
     if (formData.recurrence === "custom") {
       return formData.customRecurrence || null;
     }
 
-    const startDate = new Date(formData.dateTime);
+    const [y, m, d] = formData.dateTime.slice(0, 10).split("-").map(Number);
+    const startDate = new Date(y, (m || 1) - 1, d || 1);
     const byDay = DAYS_OF_WEEK[startDate.getDay()];
 
     switch (formData.recurrence) {
@@ -102,28 +213,54 @@ export function EventCreationDialog({
     setLoading(true);
     try {
       const recurrenceRule = buildRRule();
-      const recurrenceEnd = formData.recurrenceEnd
-        ? new Date(formData.recurrenceEnd).toISOString()
-        : null;
+      const recurrenceEnd =
+        formData.recurrence !== "none" && formData.recurrenceEnd
+          ? wallTimeToIso(`${formData.recurrenceEnd}T23:59`, userTimezone)
+          : null;
 
-      const isoDateTime = new Date(formData.dateTime).toISOString();
-      await createEvent({
-        title: formData.title.trim(),
-        dateTime: isoDateTime,
-        endTime: formData.endTime ? new Date(formData.endTime).toISOString() : undefined,
-        location: formData.location.trim() || undefined,
-        notes: formData.notes.trim() || undefined,
-        recurrenceRule: recurrenceRule || undefined,
-        recurrenceEnd: recurrenceEnd || undefined,
-      });
+      const isoDateTime = wallTimeToIso(formData.dateTime, userTimezone);
+      const isoEndTime = formData.endTime
+        ? wallTimeToIso(formData.endTime, userTimezone)
+        : undefined;
 
-      if (isTravel || selectedNoteIds.length > 0) {
-        await attachTravelMetadataToEventAction({
+      if (eventToEdit) {
+        await updateEvent(eventToEdit.id, {
           title: formData.title.trim(),
           dateTime: isoDateTime,
-          isTravel,
-          noteIds: selectedNoteIds,
+          endTime: isoEndTime ?? null,
+          location: formData.location.trim() || null,
+          notes: formData.notes.trim() || null,
+          recurrenceRule: recurrenceRule || null,
+          recurrenceEnd,
         });
+
+        if (travelLoaded) {
+          await updateEventTravelMetadataAction({
+            eventId: eventToEdit.id,
+            isTravel,
+            noteIds: selectedNoteIds,
+          }).catch(() => {});
+        }
+      } else {
+        const createdId = await createEvent({
+          title: formData.title.trim(),
+          dateTime: isoDateTime,
+          endTime: isoEndTime,
+          location: formData.location.trim() || undefined,
+          notes: formData.notes.trim() || undefined,
+          recurrenceRule: recurrenceRule || undefined,
+          recurrenceEnd: recurrenceEnd || undefined,
+        });
+
+        if (isTravel || selectedNoteIds.length > 0) {
+          await attachTravelMetadataToEventAction({
+            eventId: createdId,
+            title: formData.title.trim(),
+            dateTime: isoDateTime,
+            isTravel,
+            noteIds: selectedNoteIds,
+          }).catch(() => {});
+        }
       }
 
       onOpenChange(false);
@@ -140,7 +277,10 @@ export function EventCreationDialog({
         recurrenceEnd: "",
       });
     } catch (error) {
-      console.error("Failed to create event:", error);
+      console.error(
+        eventToEdit ? "Failed to update event:" : "Failed to create event:",
+        error
+      );
     } finally {
       setLoading(false);
     }
@@ -164,10 +304,14 @@ export function EventCreationDialog({
         <div className="flex items-center justify-between p-4 border-b border-border">
           <div className="flex items-center gap-2">
             <CalendarDays className="h-5 w-5 text-primary" />
-            <h2 className="font-serif text-lg font-bold">New Event</h2>
+            <h2 className="font-serif text-lg font-bold">
+              {isEditMode ? "Edit Event" : "New Event"}
+            </h2>
           </div>
           <button
+            type="button"
             onClick={() => onOpenChange(false)}
+            aria-label="Close event dialog"
             className="p-1.5 rounded-md hover:bg-accent transition-colors"
           >
             <X className="h-4 w-4 text-muted-foreground" />
@@ -357,7 +501,13 @@ export function EventCreationDialog({
               disabled={loading || !formData.title.trim() || !formData.dateTime}
               className="flex-1 h-10 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
             >
-              {loading ? "Creating..." : "Create Event"}
+              {loading
+                ? isEditMode
+                  ? "Saving..."
+                  : "Creating..."
+                : isEditMode
+                  ? "Save Changes"
+                  : "Create Event"}
             </button>
           </div>
         </form>

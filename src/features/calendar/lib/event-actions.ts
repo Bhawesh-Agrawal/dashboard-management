@@ -4,6 +4,8 @@ import type { EventType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { getCurrentUserId } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { localWallTimeToInstant } from "@/lib/timezone";
+import { getUserTimezone } from "@/lib/timezone-server";
 
 export async function createCalendarEventAction(input: {
   title: string;
@@ -14,10 +16,11 @@ export async function createCalendarEventAction(input: {
   location?: string;
 }) {
   const userId = await getCurrentUserId();
-  const timePart = input.startTime ? `${input.startTime}:00` : "09:00:00";
-  const dateTime = new Date(`${input.date}T${timePart}.000Z`);
+  const timezone = await getUserTimezone(userId);
+  const timePart = input.startTime || "09:00";
+  const dateTime = localWallTimeToInstant(`${input.date}T${timePart}`, timezone);
   const endTime = input.endTime
-    ? new Date(`${input.date}T${input.endTime}:00.000Z`)
+    ? localWallTimeToInstant(`${input.date}T${input.endTime}`, timezone)
     : null;
 
   const validTypes = new Set(["general", "exam", "holiday", "deadline", "personal", "birthday"]);

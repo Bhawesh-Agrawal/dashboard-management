@@ -5,6 +5,11 @@ import { getCurrentUserId } from "@/lib/auth";
 import { generateOccurrences } from "@/features/attendance/lib/occurrences";
 import { getAcademicEntriesForRange } from "@/features/semesters/lib/calendar-queries";
 import { formatDateOnly } from "@/lib/timezone";
+import { getUserTimezone } from "@/lib/timezone-server";
+import {
+  formatGoogleEventForCalendar,
+  formatLocalEventForCalendar,
+} from "./event-formatting";
 
 /**
  * Merge class schedules, assessments, tasks, events, and (optionally) Google Calendar events
@@ -12,7 +17,8 @@ import { formatDateOnly } from "@/lib/timezone";
  */
 export async function getCalendarEvents(startDate: Date, endDate: Date) {
   const userId = await getCurrentUserId();
-  const [classSchedules, assessments, tasks, events, googleConnected, calendarEntries] = await Promise.all([
+  const [timezone, classSchedules, assessments, tasks, events, googleConnected, calendarEntries] = await Promise.all([
+    getUserTimezone(userId),
     prisma.classSchedule.findMany({
       include: {
         course: { select: { id: true, name: true, color: true, code: true, semesterId: true, semester: { select: { startDate: true, endDate: true } } } },
@@ -35,6 +41,7 @@ export async function getCalendarEvents(startDate: Date, endDate: Date) {
     }),
     prisma.event.findMany({
       where: {
+        OR: [{ userId }, { userId: null }],
         dateTime: { gte: startDate, lte: endDate },
       },
     }),
@@ -117,29 +124,12 @@ export async function getCalendarEvents(startDate: Date, endDate: Date) {
 
   // Add events
   for (const event of events) {
-    calendarEvents.push({
-      id: `event-${event.id}`,
-      title: event.title,
-      date: event.dateTime.toISOString(),
-      time: event.dateTime.toTimeString().slice(0, 5),
-      type: "event",
-      location: event.location ?? undefined,
-    });
+    calendarEvents.push(formatLocalEventForCalendar(event, timezone));
   }
 
   // Add Google Calendar events (read-only, with source tag)
   for (const event of googleEvents) {
-    calendarEvents.push({
-      id: `google-${event.id}`,
-      title: event.title,
-      date: event.start.toISOString(),
-      time: event.isAllDay ? undefined : event.start.toTimeString().slice(0, 5),
-      endTime: event.isAllDay ? undefined : event.end?.toTimeString().slice(0, 5),
-      type: event.isBirthday ? "birthday" : "event",
-      location: event.location ?? undefined,
-      courseName: event.isBirthday ? "Birthday" : event.calendarName,
-      courseColor: event.isBirthday ? undefined : event.calendarColor ?? undefined,
-    });
+    calendarEvents.push(formatGoogleEventForCalendar(event, timezone));
   }
 
   // Sort by date then time, with today's events first

@@ -26,12 +26,22 @@ import {
   X,
   Plus,
   ExternalLink,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/lib/use-is-mobile";
+import { useDeleteEvent } from "@/lib/sync/hooks";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { groupDayEvents } from "@/features/calendar/lib/calendar-selection";
-import { EventCreationDialog } from "./event-creation-dialog";
+import {
+  extractRawEventId,
+  parseCalendarDisplayDate,
+} from "@/features/calendar/lib/event-formatting";
+import {
+  EventCreationDialog,
+  type EditableCalendarEvent,
+} from "./event-creation-dialog";
 import { getTripByCalendarEventIdAction } from "@/features/tickets/lib/trip-actions";
 import {
   getDocumentLibraryChoicesAction,
@@ -984,16 +994,25 @@ export function DetailEventCard({ event, onClick }: { event: CalendarEvent; onCl
 function EventDetailModal({
   event,
   onClose,
+  onEdit,
+  onDelete,
 }: {
   event: CalendarEvent;
   onClose: () => void;
+  onEdit?: (event: CalendarEvent) => void;
+  onDelete?: (rawEventId: string) => Promise<void> | void;
 }) {
   const style = getEventStyle(event);
+  const isEditableLocalEvent =
+    event.type === "event" && event.id.startsWith("event-");
+  const rawEventId = extractRawEventId(event.id);
   const [isTravel, setIsTravel] = useState(false);
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
   const [docChoices, setDocChoices] = useState<DocumentLibraryChoice[]>([]);
   const [travelLoaded, setTravelLoaded] = useState(false);
   const [savingTravel, setSavingTravel] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [linkedTrip, setLinkedTrip] = useState<{ tripId: string; title: string } | null>(null);
 
   useEffect(() => {
@@ -1003,12 +1022,12 @@ function EventDetailModal({
   }, [onClose]);
 
   useEffect(() => {
-    if (event.type !== "event") return;
+    if (!isEditableLocalEvent) return;
     let active = true;
     void Promise.all([
-      getEventTravelMetadataAction(event.id),
+      getEventTravelMetadataAction(rawEventId),
       getDocumentLibraryChoicesAction(),
-      getTripByCalendarEventIdAction(event.id).catch(() => null),
+      getTripByCalendarEventIdAction(rawEventId).catch(() => null),
     ]).then(([meta, choices, trip]) => {
       if (!active) return;
       setIsTravel(meta.isTravel);
@@ -1020,18 +1039,28 @@ function EventDetailModal({
     return () => {
       active = false;
     };
-  }, [event.id, event.type]);
+  }, [rawEventId, isEditableLocalEvent]);
 
   async function persistTravel(nextTravel: boolean, nextNoteIds: string[]) {
     setSavingTravel(true);
     try {
       await updateEventTravelMetadataAction({
-        eventId: event.id,
+        eventId: rawEventId,
         isTravel: nextTravel,
         noteIds: nextNoteIds,
       });
     } finally {
       setSavingTravel(false);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!onDelete) return;
+    setDeleting(true);
+    try {
+      await onDelete(rawEventId);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -1092,6 +1121,11 @@ function EventDetailModal({
               <span>{event.courseName}</span>
             </div>
           )}
+          {event.notes && (
+            <p className="text-sm text-muted-foreground whitespace-pre-wrap pt-1">
+              {event.notes}
+            </p>
+          )}
           {event.type === "academic" && event.academicMeta && (
             <div className="space-y-2 pt-1 text-sm text-muted-foreground">
               <div className="flex items-center gap-2">
@@ -1127,7 +1161,7 @@ function EventDetailModal({
         </div>
 
         {/* Travel & Ticket Attachments (for calendar events) */}
-        {event.type === "event" && travelLoaded && (
+        {isEditableLocalEvent && travelLoaded && (
           <div className="mt-4 pt-3 border-t border-border space-y-2">
             <label className="flex items-center justify-between text-xs font-medium text-foreground min-h-[44px]">
               <span>Travel</span>
@@ -1188,14 +1222,59 @@ function EventDetailModal({
           </div>
         )}
 
-        {/* Date */}
-        <div className="mt-4 pt-3 border-t border-border">
+        {/* Date & Actions */}
+        <div className="mt-4 pt-3 border-t border-border flex items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">
-            {new Date(event.date).toLocaleDateString("en-US", {
+            {parseCalendarDisplayDate(event.date).toLocaleDateString("en-US", {
               weekday: "long", month: "long", day: "numeric", year: "numeric",
             })}
           </p>
         </div>
+
+        {isEditableLocalEvent && (onEdit || onDelete) && (
+          <div className="mt-3 pt-3 border-t border-border flex items-center gap-2">
+            {onEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(event)}
+                className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Edit
+              </button>
+            )}
+            {onDelete && !confirmingDelete && (
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-destructive/30 px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
+            )}
+            {onDelete && confirmingDelete && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void handleConfirmDelete()}
+                  className="min-h-[40px] rounded-lg bg-destructive text-destructive-foreground px-3 py-1.5 text-xs font-medium hover:bg-destructive/90 transition-colors disabled:opacity-50"
+                >
+                  {deleting ? "Deleting..." : "Confirm"}
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setConfirmingDelete(false)}
+                  className="min-h-[40px] rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1229,13 +1308,31 @@ function CalendarLegend() {
 // ─── Main CalendarView ────────────────────────────────────────────────────────
 
 export function CalendarView({
+  userTimezone,
   externalTasks,
   externalEvents,
 }: {
+  userTimezone?: string;
   externalTasks?: { id: string; title: string; dueDate: string | null; courseId: string | null; courseName: string | null; courseColor: string | null }[];
-  externalEvents?: { id: string; title: string; dateTime: string; location: string | null; eventType: string | null }[];
+  externalEvents?: {
+    id: string;
+    title: string;
+    dateTime: string;
+    endTime?: string | null;
+    location: string | null;
+    notes?: string | null;
+    eventType: string | null;
+    recurrenceRule?: string | null;
+    recurrenceEnd?: string | null;
+  }[];
 } = {}) {
   const isMobile = useIsMobile();
+  const deleteEvent = useDeleteEvent();
+  const effectiveTimezone =
+    userTimezone ||
+    (typeof Intl !== "undefined"
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone
+      : undefined);
   const [view, setView] = useState<CalendarViewType>("week");
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1245,6 +1342,7 @@ export function CalendarView({
   const [currentMonth, setCurrentMonth] = useState(() => new Date().getMonth());
   const [currentYear, setCurrentYear] = useState(() => new Date().getFullYear());
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  const [editingEvent, setEditingEvent] = useState<EditableCalendarEvent | null>(null);
   const [showDetailPanel, setShowDetailPanel] = useState(false);
   const [showEventCreation, setShowEventCreation] = useState(false);
   const [monthSheetOpen, setMonthSheetOpen] = useState(false);
@@ -1303,8 +1401,11 @@ export function CalendarView({
     // If external data is provided (from Dexie), use the sync API route
     if (externalTasks || externalEvents) {
       try {
+        const tzParam = effectiveTimezone
+          ? `&tz=${encodeURIComponent(effectiveTimezone)}`
+          : "";
         const res = await fetch(
-          `/api/sync/calendar?start=${startOfMonth.toISOString()}&end=${endOfMonth.toISOString()}`,
+          `/api/sync/calendar?start=${startOfMonth.toISOString()}&end=${endOfMonth.toISOString()}${tzParam}`,
           {
             method: "POST",
             credentials: "include",
@@ -1332,7 +1433,38 @@ export function CalendarView({
     }
     await academicPromise;
     setLoading(false);
-  }, [externalTasks, externalEvents]);
+  }, [externalTasks, externalEvents, effectiveTimezone]);
+
+  const handleEditCalendarEvent = useCallback(
+    (calendarEvent: CalendarEvent) => {
+      const rawId = extractRawEventId(calendarEvent.id);
+      const source = externalEvents?.find((e) => e.id === rawId);
+      const dateTime = source?.dateTime ?? calendarEvent.dateTime ?? calendarEvent.date;
+      setSelectedEvent(null);
+      setEditingEvent({
+        id: rawId,
+        title: source?.title ?? calendarEvent.title,
+        dateTime,
+        endTime: source?.endTime ?? calendarEvent.endDateTime ?? null,
+        location: source?.location ?? calendarEvent.location ?? null,
+        notes: source?.notes ?? calendarEvent.notes ?? null,
+        recurrenceRule:
+          source?.recurrenceRule ?? calendarEvent.recurrenceRule ?? null,
+        recurrenceEnd:
+          source?.recurrenceEnd ?? calendarEvent.recurrenceEnd ?? null,
+      });
+      setShowEventCreation(true);
+    },
+    [externalEvents]
+  );
+
+  const handleDeleteCalendarEvent = useCallback(
+    async (rawEventId: string) => {
+      await deleteEvent(rawEventId);
+      setSelectedEvent(null);
+    },
+    [deleteEvent]
+  );
 
   useEffect(() => {
     fetchEvents(currentYear, currentMonth);
@@ -1705,16 +1837,24 @@ export function CalendarView({
         {/* Event detail bottom sheet */}
         {selectedEvent && (
           <EventDetailModal
+            key={selectedEvent.id}
             event={selectedEvent}
             onClose={() => setSelectedEvent(null)}
+            onEdit={handleEditCalendarEvent}
+            onDelete={handleDeleteCalendarEvent}
           />
         )}
 
-        {/* Event creation dialog */}
+        {/* Event creation / editing dialog */}
         <EventCreationDialog
           open={showEventCreation}
-          onOpenChange={setShowEventCreation}
+          onOpenChange={(nextOpen) => {
+            setShowEventCreation(nextOpen);
+            if (!nextOpen) setEditingEvent(null);
+          }}
           selectedDate={selectedDate}
+          userTimezone={effectiveTimezone}
+          eventToEdit={editingEvent}
         />
       </div>
     );
@@ -1867,16 +2007,24 @@ export function CalendarView({
       {/* Event detail modal */}
       {selectedEvent && (
         <EventDetailModal
+          key={selectedEvent.id}
           event={selectedEvent}
           onClose={() => setSelectedEvent(null)}
+          onEdit={handleEditCalendarEvent}
+          onDelete={handleDeleteCalendarEvent}
         />
       )}
 
-      {/* Event creation dialog */}
+      {/* Event creation / editing dialog */}
       <EventCreationDialog
         open={showEventCreation}
-        onOpenChange={setShowEventCreation}
+        onOpenChange={(nextOpen) => {
+          setShowEventCreation(nextOpen);
+          if (!nextOpen) setEditingEvent(null);
+        }}
         selectedDate={selectedDate}
+        userTimezone={effectiveTimezone}
+        eventToEdit={editingEvent}
       />
     </div>
   );

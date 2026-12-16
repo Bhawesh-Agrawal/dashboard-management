@@ -18,6 +18,7 @@ import {
   updateSemesterAttendanceMarksConfig,
   updateSemesterGradingConfig,
 } from "@/features/settings/lib/actions";
+import { syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 
 export interface GradingTierRow {
   minPercent: number;
@@ -121,6 +122,7 @@ function TierConfigEditor({
       await onSaveRows(sorted, clearOverrides);
       setRows(sorted);
       setStatus(savedMessage);
+      syncDexieAfterServerAction();
       router.refresh();
       onSaved?.();
     } catch (err) {
@@ -142,6 +144,7 @@ function TierConfigEditor({
           ? "Reset semester to built-in default"
           : "Switched to semester default"
       );
+      syncDexieAfterServerAction();
       router.refresh();
       onSaved?.();
     } catch (err) {

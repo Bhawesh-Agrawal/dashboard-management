@@ -2,6 +2,10 @@
 
 import { useState } from "react";
 import { updateAssessment, createAssessment, deleteAssessment } from "@/features/assessments/lib/actions";
+import {
+  upsertLocalAssessment,
+  deleteLocalAssessment,
+} from "@/lib/sync/local-mutations";
 import type { Assessment } from "@prisma/client";
 import { Plus, Trash2 } from "lucide-react";
 import { StartFocusTrigger } from "@/features/focus/components/start-focus-trigger";
@@ -202,7 +206,10 @@ function AssessmentRow({
     setObtained(value);
     const num = value ? parseInt(value) : undefined;
     if (num !== undefined && !isNaN(num)) {
-      await updateAssessment(assessment.id, { obtainedMarks: num });
+      const updated = await updateAssessment(assessment.id, { obtainedMarks: num });
+      if (updated?.id) {
+        await upsertLocalAssessment(updated);
+      }
     }
   }
 
@@ -258,7 +265,10 @@ function AssessmentRow({
             title="Study for this assessment"
           />
           <form
-            action={deleteAssessment.bind(null, assessment.id, courseId)}
+            action={async () => {
+              await deleteAssessment(assessment.id, courseId);
+              await deleteLocalAssessment(assessment.id);
+            }}
             onSubmit={(e) => {
               if (!confirm("Delete this assessment?")) e.preventDefault();
             }}
@@ -288,7 +298,7 @@ function AddAssessmentForm({
     const formData = new FormData(e.currentTarget);
     const componentType = formData.get("componentType") as string;
 
-      await createAssessment({
+    const created = await createAssessment({
       courseId,
       componentType: componentType as "minor_assignment" | "mid_sem" | "end_sem",
       maxMarks: parseInt(formData.get("maxMarks") as string),
@@ -297,6 +307,9 @@ function AddAssessmentForm({
         : undefined,
       date: (formData.get("date") as string) || undefined,
     });
+    if (created?.id) {
+      await upsertLocalAssessment(created);
+    }
 
     setLoading(false);
     onDone();

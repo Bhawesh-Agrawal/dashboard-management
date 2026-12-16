@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { createMilestone } from "@/features/projects/lib/actions";
+import { upsertLocalMilestone } from "@/lib/sync/local-mutations";
 
 export function MilestoneForm({ projectId }: { projectId: string }) {
   const [name, setName] = useState("");
@@ -12,7 +13,10 @@ export function MilestoneForm({ projectId }: { projectId: string }) {
     e.preventDefault();
     if (!name.trim()) return;
     setLoading(true);
-    await createMilestone({ projectId, name: name.trim(), weight });
+    const created = await createMilestone({ projectId, name: name.trim(), weight });
+    if (created?.id) {
+      await upsertLocalMilestone(created);
+    }
     setName("");
     setWeight(10);
     setLoading(false);

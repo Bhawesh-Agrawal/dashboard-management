@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { createNote } from "@/features/notes/lib/actions";
+import { useCreateNote } from "@/lib/sync/hooks";
 import type { Note } from "@prisma/client";
 
 export function CourseNotesSection({
@@ -66,17 +66,18 @@ function AddNoteForm({
   onDone: () => void;
 }) {
   const [loading, setLoading] = useState(false);
+  const createNoteOffline = useCreateNote();
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await createNote({
+    await createNoteOffline({
       content: formData.get("content") as string,
       courseId,
       tags: formData.get("tags")
-        ? (formData.get("tags") as string).split(",").map((t) => t.trim())
+        ? (formData.get("tags") as string).split(",").map((t) => t.trim()).filter(Boolean)
         : [],
       sourceLink: (formData.get("sourceLink") as string) || undefined,
     });

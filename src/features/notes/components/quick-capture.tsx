@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, useTransition, useRef, useEffect } from "react";
-import { createTask } from "@/features/tasks/lib/actions";
-import { createNote } from "@/features/notes/lib/actions";
+import { useCreateTask, useCreateNote } from "@/lib/sync/hooks";
 import { parseQuickCaptureAction } from "@/features/notes/lib/actions-nlp";
 import { getCoursesForPicker } from "@/features/tasks/lib/actions";
 import { getFolders } from "@/features/notes/lib/actions-folders";
@@ -49,6 +48,8 @@ export function QuickCapture({
   const [manualTags, setManualTags] = useState("");
   const [selectedCourseId, setSelectedCourseId] = useState<string>("");
   const [selectedFolderId, setSelectedFolderId] = useState<string>("");
+  const createTaskOffline = useCreateTask();
+  const createNoteOffline = useCreateNote();
 
   // Course/folder options for More options
   const [courses, setCourses] = useState<LinkToOption[]>([]);
@@ -125,7 +126,7 @@ export function QuickCapture({
     try {
       if (mode === "text" && parsed) {
         if (parsed.type === "task" && parsed.title) {
-          await createTask({
+          await createTaskOffline({
             title: parsed.title,
             notes: parsed.content,
             dueDate: parsed.dueDate || undefined,
@@ -134,7 +135,7 @@ export function QuickCapture({
           });
         } else {
           const mergedTags = [...new Set([...parsed.tags, ...parseManualTags()])];
-          await createNote({
+          await createNoteOffline({
             content: parsed.content,
             tags: mergedTags.length > 0 ? mergedTags : undefined,
             courseId: parsed.courseId || selectedCourseId || undefined,
@@ -143,7 +144,7 @@ export function QuickCapture({
         }
       } else if (mode === "text" && !parsed && rawInput.trim()) {
         const mergedTags = parseManualTags();
-        await createNote({
+        await createNoteOffline({
           content: rawInput,
           tags: mergedTags.length > 0 ? mergedTags : undefined,
           courseId: selectedCourseId || undefined,

@@ -4,6 +4,7 @@ import { toggleMilestoneDone, deleteMilestone } from "@/features/projects/lib/ac
 import { Pencil, Check } from "lucide-react";
 import { useState, useOptimistic, useTransition } from "react";
 import { updateMilestone } from "@/features/projects/lib/actions";
+import { upsertLocalMilestone, deleteLocalMilestone } from "@/lib/sync/local-mutations";
 
 type MilestoneData = {
   id: string;
@@ -54,7 +55,10 @@ function MilestoneRow({
   );
 
   async function handleSave() {
-    await updateMilestone(milestone.id, { name, weight }, projectId);
+    const updated = await updateMilestone(milestone.id, { name, weight }, projectId);
+    if (updated?.id) {
+      await upsertLocalMilestone(updated);
+    }
     setEditing(false);
   }
 
@@ -95,9 +99,11 @@ function MilestoneRow({
     <div className="list-row items-center group">
       <button
         onClick={() => {
-          startTransition(() => {
-            updateOptimisticDone(!optimisticDone);
-            toggleMilestoneDone(milestone.id, projectId);
+          startTransition(async () => {
+            const nextDone = !optimisticDone;
+            updateOptimisticDone(nextDone);
+            await toggleMilestoneDone(milestone.id, projectId);
+            await upsertLocalMilestone({ ...milestone, isDone: nextDone });
           });
         }}
         className={`shrink-0 h-4 w-4 rounded border transition-colors touch-manipulation flex items-center justify-center ${
@@ -127,7 +133,10 @@ function MilestoneRow({
           <Pencil className="h-3 w-3 text-muted-foreground" />
         </button>
         <button
-          onClick={() => deleteMilestone(milestone.id, projectId)}
+          onClick={async () => {
+            await deleteMilestone(milestone.id, projectId);
+            await deleteLocalMilestone(milestone.id);
+          }}
           className="p-1 rounded hover:bg-accent transition-colors text-destructive"
         >
           ×

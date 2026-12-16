@@ -32,6 +32,7 @@ import {
   type FocusTargetTypeValue,
 } from "../lib/timer-math";
 import { updateFocusSettingsAction } from "../lib/actions";
+import { syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 import { useFocusTimer, type StartFocusInput } from "./focus-provider";
 import { FocusSemiGauge } from "./focus-semi-gauge";
 import { FocusAnalytics } from "./focus-analytics";
@@ -355,6 +356,7 @@ export function FocusView({ data }: { data: FocusPageData }) {
         setSettings(draftSettings);
         setMode(draftSettings.defaultMode);
         setSettingsOpen(false);
+        syncDexieAfterServerAction();
         toast.success("Focus settings saved");
         router.refresh();
       } else {

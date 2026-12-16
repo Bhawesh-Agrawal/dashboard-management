@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { createDsaProblem } from "../lib/problem-actions";
+import { syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 import { DSA_DIFFICULTIES, type DsaDifficultyValue } from "../lib/schemas";
 
 interface AddProblemDialogProps {
@@ -86,6 +87,7 @@ export function AddProblemDialog({
         }
 
         toast.success(`Added "${title.trim()}"`);
+        syncDexieAfterServerAction();
         setTitle("");
         setSubtopic("");
         setSourceUrl("");

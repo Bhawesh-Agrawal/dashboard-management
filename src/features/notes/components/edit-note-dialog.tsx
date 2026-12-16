@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { updateNote, deleteNote } from "@/features/notes/lib/actions";
+import { useUpdateNote, useDeleteNote } from "@/lib/sync/hooks";
 import { getCoursesForPicker } from "@/features/tasks/lib/actions";
 import { getFolders } from "@/features/notes/lib/actions-folders";
 import type { NoteWithCourse } from "@/types";
@@ -25,6 +25,8 @@ export function EditNoteDialog({
   const [loading, setLoading] = useState(false);
   const [courses, setCourses] = useState<LinkToOption[]>([]);
   const [folders, setFolders] = useState<FolderOption[]>([]);
+  const updateNoteOffline = useUpdateNote();
+  const deleteNoteOffline = useDeleteNote();
 
   useEffect(() => {
     if (open && courses.length === 0) {
@@ -47,7 +49,7 @@ export function EditNoteDialog({
   }) {
     setLoading(true);
 
-    await updateNote(note.id, {
+    await updateNoteOffline(note.id, {
       content: data.content,
       tags: data.tags,
       courseId: data.courseId ?? note.courseId,
@@ -62,7 +64,7 @@ export function EditNoteDialog({
   async function handleDelete() {
     if (!confirm("Delete this note?")) return;
     setLoading(true);
-    await deleteNote(note.id);
+    await deleteNoteOffline(note.id);
     setLoading(false);
     setOpen(false);
   }

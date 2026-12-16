@@ -23,6 +23,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Eye, EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { saveDashboardLayout } from "@/features/dashboard/lib/actions";
+import { patchLocalUserPrefs } from "@/lib/sync/local-mutations";
 import type { WidgetId } from "../lib/widget-registry";
 import { WIDGET_REGISTRY } from "../lib/widget-registry";
 
@@ -188,7 +189,9 @@ export function DashboardGrid({
 
       // Persist
       const allOrdered = [...newMain, ...newSidebar];
-      saveDashboardLayout(allOrdered, Array.from(localHidden));
+      const hiddenArr = Array.from(localHidden);
+      void saveDashboardLayout(allOrdered, hiddenArr);
+      void patchLocalUserPrefs({ widgetOrder: allOrdered, hiddenWidgets: hiddenArr });
 
       // Force re-render by updating state via a custom event
       window.dispatchEvent(
@@ -211,7 +214,9 @@ export function DashboardGrid({
         }
         // Persist
         const allOrdered = [...mainWidgets, ...sidebarWidgets];
-        saveDashboardLayout(allOrdered, Array.from(next));
+        const hiddenArr = Array.from(next);
+        void saveDashboardLayout(allOrdered, hiddenArr);
+        void patchLocalUserPrefs({ widgetOrder: allOrdered, hiddenWidgets: hiddenArr });
         return next;
       });
     },

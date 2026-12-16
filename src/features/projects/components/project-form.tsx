@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { createProject } from "@/features/projects/lib/actions";
+import { upsertLocalProject, syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 import {
   Dialog,
   DialogContent,
@@ -28,12 +29,16 @@ export function CreateProjectDialog({
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await createProject({
+    const created = await createProject({
       domainId: formData.get("domainId") as string,
       name: formData.get("name") as string,
       description: (formData.get("description") as string) || undefined,
       color: (formData.get("color") as string) || undefined,
     });
+    if (created?.id) {
+      await upsertLocalProject(created);
+      syncDexieAfterServerAction();
+    }
 
     setLoading(false);
     setOpen(false);

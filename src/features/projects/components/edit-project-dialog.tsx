@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { updateProject, deleteProject } from "@/features/projects/lib/actions";
+import { upsertLocalProject, deleteLocalProject } from "@/lib/sync/local-mutations";
 import {
   Dialog,
   DialogContent,
@@ -29,12 +30,15 @@ export function EditProjectDialog({ project }: { project: ProjectData }) {
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await updateProject(project.id, {
+    const updated = await updateProject(project.id, {
       name: formData.get("name") as string,
       description: (formData.get("description") as string) || undefined,
       color: (formData.get("color") as string) || undefined,
       status: formData.get("status") as "active" | "completed" | "archived",
     });
+    if (updated?.id) {
+      await upsertLocalProject(updated);
+    }
 
     setLoading(false);
     setOpen(false);
@@ -43,6 +47,7 @@ export function EditProjectDialog({ project }: { project: ProjectData }) {
   async function handleDelete() {
     if (!confirm("Delete this project? Tasks will be unlinked but not deleted.")) return;
     await deleteProject(project.id);
+    await deleteLocalProject(project.id);
     setOpen(false);
   }
 

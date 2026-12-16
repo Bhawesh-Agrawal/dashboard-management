@@ -7,6 +7,7 @@ import { useSemesterDetailLocal, useUserPrefsLocal } from "@/lib/sync/read-hooks
 import { semesterStatus } from "@/features/semesters/lib/status";
 import { getTodayInTimezone } from "@/lib/timezone";
 import { setActiveSemester } from "@/features/semesters/lib/actions";
+import { setLocalActiveSemester } from "@/lib/sync/local-mutations";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { CreateCourseDialog } from "@/features/courses/components/course-form";
@@ -79,6 +80,7 @@ export function SemesterDetailClient({
                 onClick={() =>
                   startTransition(async () => {
                     await setActiveSemester(semester.id);
+                    await setLocalActiveSemester(semester.id);
                     setIsMarkedActive(true);
                   })
                 }

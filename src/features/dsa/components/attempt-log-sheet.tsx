@@ -15,6 +15,7 @@ import {
   type DsaHelpTypeValue,
 } from "../lib/schemas";
 import { createDsaAttempt, updateDsaAttempt } from "../lib/attempt-actions";
+import { syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 
 export interface AttemptSheetTarget {
   problemId: string;
@@ -191,6 +192,7 @@ function AttemptLogSheetBody({
           });
           toast.success(`Logged: ${CLASSIFICATION_META[classification].shortLabel}`);
         }
+        syncDexieAfterServerAction();
         router.refresh();
         onSaved?.();
         onClose();

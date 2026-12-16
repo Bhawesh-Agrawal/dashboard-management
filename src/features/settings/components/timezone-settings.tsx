@@ -2,6 +2,7 @@
 
 import { useState, useTransition, useMemo } from "react";
 import { updateUserTimezoneAction } from "@/features/settings/lib/actions";
+import { patchLocalUserPrefs } from "@/lib/sync/local-mutations";
 import { Check, Globe, Search, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -58,6 +59,7 @@ export function TimezoneSettings({ initialTimezone }: TimezoneSettingsProps) {
     startTransition(async () => {
       try {
         await updateUserTimezoneAction(tz);
+        await patchLocalUserPrefs({ timezone: tz });
         setSaved(true);
         toast.success(`Timezone updated to ${tz}`);
         setTimeout(() => setSaved(false), 3000);

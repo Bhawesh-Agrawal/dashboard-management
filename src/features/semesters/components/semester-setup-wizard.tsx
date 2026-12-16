@@ -10,6 +10,11 @@ import { createSemester, updateSemester } from "../lib/actions";
 import { createCourse } from "@/features/courses/lib/actions";
 import { copyCoursesFromSemesterAction } from "../lib/wizard-actions";
 import {
+  upsertLocalSemester,
+  upsertLocalCourse,
+  syncDexieAfterServerAction,
+} from "@/lib/sync/local-mutations";
+import {
   AcademicCalendarManager,
   type CalendarEntryDTO,
 } from "./academic-calendar-manager";
@@ -141,12 +146,15 @@ export function SemesterSetupWizard({
     startTransition(async () => {
       try {
         if (semesterId) {
-          await updateSemester(semesterId, {
+          const updated = await updateSemester(semesterId, {
             name: name.trim(),
             startDate,
             endDate,
             gradingScale,
           });
+          if (updated?.id) {
+            await upsertLocalSemester(updated);
+          }
         } else {
           const created = await createSemester({
             name: name.trim(),
@@ -155,7 +163,9 @@ export function SemesterSetupWizard({
             gradingScale,
           });
           setSemesterId(created.id);
+          await upsertLocalSemester(created);
         }
+        syncDexieAfterServerAction();
         setStep(nextStep);
         toast.success("Semester details saved");
       } catch {
@@ -176,6 +186,8 @@ export function SemesterSetupWizard({
           credits: courseCredits,
           instructor: instructor.trim() || undefined,
         });
+        await upsertLocalCourse(created);
+        syncDexieAfterServerAction();
         setCourses((prev) => [
           ...prev,
           {
@@ -204,6 +216,18 @@ export function SemesterSetupWizard({
           targetSemesterId: semesterId,
           sourceSemesterId: copySourceId,
         });
+        for (const c of res.copied) {
+          await upsertLocalCourse({
+            id: c.id,
+            semesterId,
+            name: c.name,
+            code: c.code,
+            credits: c.credits,
+            instructor: c.instructor,
+            color: null,
+          });
+        }
+        syncDexieAfterServerAction();
         setCourses((prev) => [...prev, ...res.copied]);
         toast.success(`Copied ${res.copied.length} courses`);
       } catch {

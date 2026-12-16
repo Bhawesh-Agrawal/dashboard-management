@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { createCourse } from "@/features/courses/lib/actions";
+import { useCreateCourse } from "@/lib/sync/hooks";
 import { COURSE_COLORS } from "@/lib/constants";
 import {
   Dialog,
@@ -16,13 +16,14 @@ export function CreateCourseDialog({ semesterId }: { semesterId: string }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [selectedColor, setSelectedColor] = useState<string>(COURSE_COLORS[0].value);
+  const createCourseOffline = useCreateCourse();
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await createCourse({
+    await createCourseOffline({
       semesterId,
       name: formData.get("name") as string,
       code: (formData.get("code") as string) || undefined,

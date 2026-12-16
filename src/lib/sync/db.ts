@@ -538,6 +538,12 @@ export async function upgradeV2ToV3(tx: any) {
 
 export const db = new SyncDatabase();
 
+if (typeof db.on === "function") {
+  db.on("versionchange", () => {
+    db.close();
+  });
+}
+
 /**
  * Safely enqueue an offline-first mutation into the durable Dexie outbox.
  * Coalesces pending mutations targeting the same (table, recordId).

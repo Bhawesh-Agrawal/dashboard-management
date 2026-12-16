@@ -3,6 +3,8 @@
 import { useState, useTransition, useEffect, useMemo } from "react";
 import { useIsOnline } from "@/lib/use-online";
 import { markAttendance } from "@/features/attendance/lib/actions";
+import { markAttendanceBatchOffline } from "@/lib/sync/hooks";
+import { upsertLocalAttendance } from "@/lib/sync/local-mutations";
 import {
   generateOccurrences,
   ClassOccurrence,
@@ -156,7 +158,38 @@ export function CourseAttendanceSection({
     targetStatus: "present" | "absent" | "cancelled" | "unmarked"
   ) => {
     if (!isOnline) {
-      toast.error("Offline — connect to the internet to mark attendance.");
+      const dbStatus: AttendanceStatus = targetStatus === "unmarked" ? "not_marked" : targetStatus;
+      setRecords((prev) => {
+        const idx = prev.findIndex(
+          (r) =>
+            (r.classScheduleId && r.classScheduleId === occ.classScheduleId && formatDateOnly(r.date) === occ.date) ||
+            (r.courseId === occ.courseId && formatDateOnly(r.date) === occ.date)
+        );
+        if (idx >= 0) {
+          const updated = [...prev];
+          updated[idx] = { ...updated[idx], status: dbStatus };
+          return updated;
+        }
+        return [
+          ...prev,
+          {
+            id: `${occ.classScheduleId ?? occ.courseId}_${occ.date}`,
+            courseId,
+            classScheduleId: occ.classScheduleId,
+            date: new Date(`${occ.date}T00:00:00Z`),
+            status: dbStatus,
+          },
+        ];
+      });
+      await markAttendanceBatchOffline([
+        {
+          courseId,
+          classScheduleId: occ.classScheduleId,
+          date: occ.date,
+          status: targetStatus,
+        },
+      ]);
+      toast.success(`Saved offline (${targetStatus} for ${occ.date}) — will sync when online`);
       return;
     }
 
@@ -211,6 +244,7 @@ export function CourseAttendanceSection({
       });
 
       // Update with server record
+      await upsertLocalAttendance(result.record);
       setRecords((prev) => {
         const withoutTemp = prev.filter((r) => r.id !== tempId);
         const idx = withoutTemp.findIndex(

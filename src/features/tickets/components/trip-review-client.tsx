@@ -19,6 +19,7 @@ import { TicketAiConsentDialog } from "./ticket-ai-consent-dialog";
 import { recordTicketAiConsentAction } from "@/features/tickets/lib/consent-actions";
 import { checkTripConflictsAction } from "@/features/tickets/lib/conflict-actions";
 import { saveTripAction } from "@/features/tickets/lib/trip-actions";
+import { syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 import type { TripConflict } from "@/features/tickets/lib/conflicts";
 import type { TicketExtractionResult } from "@/features/tickets/lib/extract";
 
@@ -343,6 +344,7 @@ export function TripReviewClient({
         const res = onSaveTrip
           ? await onSaveTrip(payload)
           : await saveTripAction(payload);
+        syncDexieAfterServerAction();
         toast.success("Trip saved to calendar & wallet");
         router.push(`/trips/${res.tripId}`);
       } catch {

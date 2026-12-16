@@ -6,6 +6,7 @@ import { ChevronDown, ChevronRight, Copy, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { regenerateBriefAction } from "@/features/briefs/lib/actions";
+import { syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 import { pinTravelDocuments } from "@/features/briefs/lib/pin-tickets";
 import { maskBriefPayloadForDebug } from "@/features/briefs/lib/debug-mask";
 import {
@@ -158,6 +159,7 @@ export function BriefView({
             payload: res.payload!,
           },
         }));
+        syncDexieAfterServerAction();
         setCooldownSec(60);
         toast.success("Brief updated");
       } else {

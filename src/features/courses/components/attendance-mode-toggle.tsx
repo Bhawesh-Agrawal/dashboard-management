@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { updateAttendanceMode } from "@/features/courses/lib/actions";
+import { useUpdateCourse } from "@/lib/sync/hooks";
 import { Settings, Calculator } from "lucide-react";
 
 export function AttendanceModeToggle({
@@ -19,11 +19,12 @@ export function AttendanceModeToggle({
   const [present, setPresent] = useState(manualPresent?.toString() ?? "");
   const [total, setTotal] = useState(manualTotalClasses?.toString() ?? "");
   const [loading, setLoading] = useState(false);
+  const updateCourseOffline = useUpdateCourse();
 
   async function handleModeChange(newMode: "auto" | "manual") {
     setLoading(true);
     setCurrentMode(newMode);
-    await updateAttendanceMode(courseId, {
+    await updateCourseOffline(courseId, {
       attendanceMode: newMode,
       manualPresent: newMode === "manual" ? (present ? parseInt(present) : null) : null,
       manualTotalClasses: newMode === "manual" ? (total ? parseInt(total) : null) : null,
@@ -33,7 +34,7 @@ export function AttendanceModeToggle({
 
   async function handleManualUpdate() {
     setLoading(true);
-    await updateAttendanceMode(courseId, {
+    await updateCourseOffline(courseId, {
       attendanceMode: "manual",
       manualPresent: present ? parseInt(present) : null,
       manualTotalClasses: total ? parseInt(total) : null,

@@ -14,6 +14,9 @@ import { syncManager } from "./sync-manager";
 import { subscribeToRealtime } from "./realtime";
 
 const INITIAL_SEED_DONE_KEY = "acc_initial_seed_done_v1";
+const SEED_SCHEMA_VERSION_KEY = "acc_seed_schema_version";
+const CURRENT_SEED_SCHEMA_VERSION = "v5";
+const FOREGROUND_PULL_THROTTLE_MS = 30_000;
 
 interface SyncContextValue {
   isSeeding: boolean;
@@ -63,6 +66,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   );
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPullAtRef = useRef(0);
   const hasInitializedRef = useRef(false);
 
   // ─── Initialize sync once authenticated (never on /login before auth) ─
@@ -82,16 +86,26 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         const alreadySeeded =
           typeof window !== "undefined" &&
           window.localStorage.getItem(INITIAL_SEED_DONE_KEY) === "1";
+        const seededVersion =
+          typeof window !== "undefined"
+            ? window.localStorage.getItem(SEED_SCHEMA_VERSION_KEY)
+            : null;
+        const needsSchemaBackfill = seededVersion !== CURRENT_SEED_SCHEMA_VERSION;
 
-        const taskCount = await import("./db").then((m) => m.db.tasks.count());
+        const { db } = await import("./db");
+        const taskCount = await db.tasks.count();
 
-        if (!alreadySeeded && taskCount === 0) {
-          // Fresh device — seed asynchronously without blocking UI render
+        let seededNow = false;
+        if ((!alreadySeeded && taskCount === 0) || needsSchemaBackfill) {
+          // Fresh device or v3->v5 schema upgrade: hydrate all read-model tables cleanly
           setIsSeeding(true);
           try {
             await syncManager.seedAll();
+            seededNow = true;
+            lastPullAtRef.current = Date.now();
             if (typeof window !== "undefined") {
               window.localStorage.setItem(INITIAL_SEED_DONE_KEY, "1");
+              window.localStorage.setItem(SEED_SCHEMA_VERSION_KEY, CURRENT_SEED_SCHEMA_VERSION);
             }
           } catch (error) {
             console.error("[SyncProvider] Seed failed:", error);
@@ -102,12 +116,17 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           window.localStorage.setItem(INITIAL_SEED_DONE_KEY, "1");
         }
 
-        // Subscribe to Supabase Realtime
-        unsubscribeRef.current = subscribeToRealtime();
+        // Subscribe to Supabase Realtime (isolated so WebSocket errors never block sync)
+        try {
+          unsubscribeRef.current = subscribeToRealtime();
+        } catch (err) {
+          console.error("[SyncProvider] Realtime subscription failed:", err);
+        }
 
         // Push dirty rows and refresh clean rows asynchronously
         if (navigator.onLine) {
-          if (alreadySeeded || taskCount > 0) {
+          if (!seededNow && (alreadySeeded || taskCount > 0)) {
+            lastPullAtRef.current = Date.now();
             void syncManager.pullAll().catch(() => {});
           } else {
             void syncManager.pushDirtyRows();
@@ -134,7 +153,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     function handleOnline() {
       setIsOnline(true);
       if (!isAuthRoute) {
-        void syncManager.pushDirtyRows();
+        lastPullAtRef.current = Date.now();
+        void syncManager.pushDirtyRows().then(() => syncManager.pullAll()).catch(() => {});
       }
     }
 
@@ -161,7 +181,13 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       if (document.visibilityState === "visible" && navigator.onLine) {
         if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
         pushTimerRef.current = setTimeout(() => {
-          void syncManager.pushDirtyRows();
+          const now = Date.now();
+          if (now - lastPullAtRef.current >= FOREGROUND_PULL_THROTTLE_MS) {
+            lastPullAtRef.current = now;
+            void syncManager.pullAll().catch(() => {});
+          } else {
+            void syncManager.pushDirtyRows();
+          }
         }, 1000);
       }
     }

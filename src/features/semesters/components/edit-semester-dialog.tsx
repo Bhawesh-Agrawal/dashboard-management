@@ -3,6 +3,11 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { updateSemester, deleteSemester } from "@/features/semesters/lib/actions";
+import {
+  upsertLocalSemester,
+  deleteLocalSemester,
+  syncDexieAfterServerAction,
+} from "@/lib/sync/local-mutations";
 import { defaultGradingConfigForScale } from "@/features/assessments/lib/grade-math";
 import {
   AttendanceConfigEditorForm,
@@ -59,12 +64,16 @@ export function EditSemesterDialog({
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await updateSemester(semester.id, {
+    const updated = await updateSemester(semester.id, {
       name: formData.get("name") as string,
       startDate: formData.get("startDate") as string,
       endDate: formData.get("endDate") as string,
       gradingScale: formData.get("gradingScale") as "ten_point" | "four_point",
     });
+    if (updated?.id) {
+      await upsertLocalSemester(updated);
+      syncDexieAfterServerAction();
+    }
 
     setLoading(false);
     setOpen(false);
@@ -75,6 +84,8 @@ export function EditSemesterDialog({
     if (!confirm("Delete this semester and all its courses?")) return;
     setLoading(true);
     await deleteSemester(semester.id);
+    await deleteLocalSemester(semester.id);
+    syncDexieAfterServerAction();
     setLoading(false);
     setOpen(false);
     router.push("/semesters");

@@ -453,6 +453,7 @@ export interface CreateNoteInput {
   title?: string;
   content: string;
   sourceType?: string;
+  sourceLink?: string;
   tags?: string[];
   courseId?: string;
   taskId?: string;
@@ -480,7 +481,7 @@ export async function createNote(data: CreateNoteInput): Promise<string> {
     title: data.title ?? null,
     content: data.content,
     sourceType: data.sourceType ?? "typed",
-    sourceLink: null,
+    sourceLink: data.sourceLink ?? null,
     tags: data.tags ?? [],
     courseId: data.courseId ?? null,
     taskId: data.taskId ?? null,
@@ -647,18 +648,42 @@ export function useCreateCourse() {
     };
 
     await db.courses.put(course);
+    if ("assessments" in db && typeof db.assessments?.put === "function") {
+      await db.assessments
+        .put({
+          id: `${id}_attendance`,
+          courseId: id,
+          componentType: "attendance",
+          date: null,
+          maxMarks: 5,
+          obtainedMarks: null,
+          courseName: course.name,
+          courseColor: course.color,
+          dirty: 0,
+          _deleted: 0,
+        })
+        .catch(() => {});
+    }
 
-    fetch("/api/sync/write", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ table: "courses", action: "upsert", data: course }),
-    })
-      .then((r) => r.json())
-      .then((serverCourse) => {
-        db.courses.update(id, { dirty: 0, updatedAt: serverCourse.updatedAt });
-      })
-      .catch(() => {});
+    await queueMutationOrLegacyWrite(
+      "courses",
+      "upsert",
+      id,
+      course as unknown as Record<string, unknown>,
+      () => {
+        fetch("/api/sync/write", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ table: "courses", action: "upsert", data: course }),
+        })
+          .then((r) => r.json())
+          .then((serverCourse) => {
+            db.courses.update(id, { dirty: 0, updatedAt: serverCourse.updatedAt });
+          })
+          .catch(() => {});
+      }
+    );
 
     return id;
   }, []);
@@ -669,34 +694,55 @@ export function useUpdateCourse() {
     const updatedAt = nowIso();
     await db.courses.update(id, { ...data, updatedAt, dirty: 1 });
 
-    fetch("/api/sync/write", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ table: "courses", action: "upsert", data: { id, ...data, updatedAt } }),
-    })
-      .then((r) => r.json())
-      .then((serverCourse) => {
-        db.courses.update(id, { dirty: 0, updatedAt: serverCourse.updatedAt });
-      })
-      .catch(() => {});
+    await queueMutationOrLegacyWrite(
+      "courses",
+      "upsert",
+      id,
+      { id, ...data, updatedAt } as Record<string, unknown>,
+      () => {
+        fetch("/api/sync/write", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ table: "courses", action: "upsert", data: { id, ...data, updatedAt } }),
+        })
+          .then((r) => r.json())
+          .then((serverCourse) => {
+            db.courses.update(id, { dirty: 0, updatedAt: serverCourse.updatedAt });
+          })
+          .catch(() => {});
+      }
+    );
   }, []);
 }
 
 export function useDeleteCourse() {
   return useCallback(async (id: string) => {
     await db.courses.update(id, { _deleted: 1, dirty: 1, updatedAt: nowIso() });
+    await Promise.all([
+      db.assessments.where("courseId").equals(id).delete().catch(() => {}),
+      db.classSchedules.where("courseId").equals(id).delete().catch(() => {}),
+      db.attendance.where("courseId").equals(id).delete().catch(() => {}),
+    ]);
 
-    fetch("/api/sync/write", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ table: "courses", action: "delete", data: { id } }),
-    })
-      .then(() => {
-        db.courses.delete(id);
-      })
-      .catch(() => {});
+    await queueMutationOrLegacyWrite(
+      "courses",
+      "delete",
+      id,
+      { id },
+      () => {
+        fetch("/api/sync/write", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ table: "courses", action: "delete", data: { id } }),
+        })
+          .then(() => {
+            db.courses.delete(id);
+          })
+          .catch(() => {});
+      }
+    );
   }, []);
 }
 

@@ -1,9 +1,8 @@
 "use client";
 
 import { useState, useOptimistic, useTransition } from "react";
-import { createTask } from "@/features/tasks/lib/actions";
+import { useCreateTask, useToggleTaskDone } from "@/lib/sync/hooks";
 import type { Task } from "@prisma/client";
-import { toggleTaskDone } from "@/features/tasks/lib/actions";
 import { TaskForm, type TaskFormData } from "@/features/tasks/components/TaskForm";
 import { StartFocusTrigger } from "@/features/focus/components/start-focus-trigger";
 import { Check } from "lucide-react";
@@ -50,10 +49,11 @@ function AddTaskForm({
   onDone: () => void;
 }) {
   const [loading, setLoading] = useState(false);
+  const createTaskOffline = useCreateTask();
 
   async function handleSubmit(data: TaskFormData) {
     setLoading(true);
-    await createTask({
+    await createTaskOffline({
       title: data.title,
       courseId,
       dueDate: data.dueDate,
@@ -88,11 +88,12 @@ function CourseTaskList({ tasks }: { tasks: Task[] }) {
       )
   );
   const [, startTransition] = useTransition();
+  const toggleTaskOffline = useToggleTaskDone();
 
   function handleToggle(id: string) {
     startTransition(() => {
       updateOptimistic({ id });
-      toggleTaskDone(id);
+      void toggleTaskOffline(id);
     });
   }
 

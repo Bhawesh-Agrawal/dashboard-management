@@ -20,6 +20,8 @@ import {
   updateTripAction,
 } from "@/features/tickets/lib/trip-actions";
 import { isDocumentCached, saveDocumentOffline } from "@/lib/pdf/offline-cache";
+import { db } from "@/lib/sync/db";
+import { syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 
 export interface TripDetailData {
   id: string;
@@ -130,6 +132,7 @@ export function TripDetailClient({ trip }: { trip: TripDetailData }) {
             terminalDep: v.terminalDep,
           })),
         });
+        syncDexieAfterServerAction();
         toast.success("Trip updated");
         router.refresh();
       } catch {
@@ -142,6 +145,8 @@ export function TripDetailClient({ trip }: { trip: TripDetailData }) {
     startTransition(async () => {
       try {
         await cancelTripAction(trip.id);
+        await db.trips.update(trip.id, { status: "cancelled" }).catch(() => {});
+        syncDexieAfterServerAction();
         toast.success("Trip cancelled and removed from calendar");
         router.refresh();
       } catch {
@@ -154,6 +159,9 @@ export function TripDetailClient({ trip }: { trip: TripDetailData }) {
     startTransition(async () => {
       try {
         await deleteTripAction(trip.id);
+        await db.trips.delete(trip.id).catch(() => {});
+        await db.tripSegments.where("tripId").equals(trip.id).delete().catch(() => {});
+        syncDexieAfterServerAction();
         toast.success("Trip deleted");
         router.push("/trips");
       } catch {

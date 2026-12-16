@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { updateCourse, deleteCourse } from "@/features/courses/lib/actions";
+import { useUpdateCourse, useDeleteCourse } from "@/lib/sync/hooks";
 import { COURSE_COLORS } from "@/lib/constants";
 import {
   AttendanceConfigEditorForm,
@@ -51,6 +51,8 @@ export function EditCourseDialog({
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<DialogTab>(initialTab);
   const [loading, setLoading] = useState(false);
+  const updateCourseOffline = useUpdateCourse();
+  const deleteCourseOffline = useDeleteCourse();
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
@@ -64,24 +66,23 @@ export function EditCourseDialog({
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await updateCourse(course.id, {
+    await updateCourseOffline(course.id, {
       name: formData.get("name") as string,
-      code: (formData.get("code") as string) || undefined,
+      code: (formData.get("code") as string) || null,
       credits: parseInt(formData.get("credits") as string) || 3,
-      instructor: (formData.get("instructor") as string) || undefined,
-      color: (formData.get("color") as string) || undefined,
-      targetGrade: (formData.get("targetGrade") as string) || undefined,
+      instructor: (formData.get("instructor") as string) || null,
+      color: (formData.get("color") as string) || null,
+      targetGrade: (formData.get("targetGrade") as string) || null,
     });
 
     setLoading(false);
     setOpen(false);
-    router.refresh();
   }
 
   async function handleDelete() {
     if (!confirm("Delete this course and all its data?")) return;
     setLoading(true);
-    await deleteCourse(course.id);
+    await deleteCourseOffline(course.id);
     setLoading(false);
     setOpen(false);
     router.push(`/semesters/${course.semesterId}`);

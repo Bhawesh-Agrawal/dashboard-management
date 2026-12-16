@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { createSemester } from "@/features/semesters/lib/actions";
+import { upsertLocalSemester, syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 import {
   Dialog,
   DialogContent,
@@ -20,12 +21,16 @@ export function CreateSemesterDialog() {
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await createSemester({
+    const created = await createSemester({
       name: formData.get("name") as string,
       startDate: formData.get("startDate") as string,
       endDate: formData.get("endDate") as string,
       gradingScale: formData.get("gradingScale") as "ten_point" | "four_point",
     });
+    if (created?.id) {
+      await upsertLocalSemester(created);
+      syncDexieAfterServerAction();
+    }
 
     setLoading(false);
     setOpen(false);

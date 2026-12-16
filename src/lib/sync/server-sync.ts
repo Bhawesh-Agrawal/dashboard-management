@@ -139,7 +139,7 @@ export async function fetchSyncPayload(
     prisma.attendanceRecord.findMany({
       where: {
         course: { semester: ownerFilter },
-        date: { gte: new Date(nowMs - 90 * 24 * 60 * 60 * 1000) },
+        date: { gte: new Date(nowMs - 180 * 24 * 60 * 60 * 1000) },
       },
       orderBy: { date: "desc" },
     }),
@@ -157,10 +157,6 @@ export async function fetchSyncPayload(
     prisma.assessment.findMany({
       where: {
         course: { semester: ownerFilter },
-        date: {
-          gte: new Date(nowMs - 30 * 24 * 60 * 60 * 1000),
-          lte: new Date(nowMs + 90 * 24 * 60 * 60 * 1000),
-        },
       },
       include: {
         course: { select: { id: true, name: true, color: true } },
@@ -800,6 +796,24 @@ export async function handleSyncUpsert(
 
     case "courses": {
       const { id, dirty: _dirtyC, _deleted: _deletedC, ...courseData } = data;
+      const existingCourse = await prisma.course.findUnique({
+        where: { id: id as string },
+        select: { id: true, semester: { select: { userId: true } } },
+      });
+      if (existingCourse) {
+        if (existingCourse.semester.userId && existingCourse.semester.userId !== userId) {
+          throw new UnauthorizedError("Course not found or unauthorized");
+        }
+      } else {
+        const ownedSemester = await prisma.semester.findFirst({
+          where: { id: courseData.semesterId as string, ...ownerWhere(userId) },
+          select: { id: true },
+        });
+        if (!ownedSemester) {
+          throw new UnauthorizedError("Semester not found or unauthorized");
+        }
+      }
+
       const course = await prisma.course.upsert({
         where: { id: id as string },
         create: {
@@ -816,7 +830,7 @@ export async function handleSyncUpsert(
           manualTotalClasses: courseData.manualTotalClasses as number | undefined,
         },
         update: {
-          name: courseData.name as string,
+          name: courseData.name as string | undefined,
           code: courseData.code as string | undefined,
           credits: courseData.credits as number | undefined,
           instructor: courseData.instructor as string | undefined,
@@ -827,6 +841,21 @@ export async function handleSyncUpsert(
           manualTotalClasses: courseData.manualTotalClasses as number | undefined,
         },
       });
+
+      const hasAttendanceRow = await prisma.assessment.findFirst({
+        where: { courseId: course.id, componentType: "attendance" },
+        select: { id: true },
+      });
+      if (!hasAttendanceRow) {
+        await prisma.assessment.create({
+          data: {
+            courseId: course.id,
+            componentType: "attendance",
+            maxMarks: 5,
+            obtainedMarks: null,
+          },
+        });
+      }
 
       return { updatedAt: course.updatedAt.toISOString() };
     }

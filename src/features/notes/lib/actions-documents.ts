@@ -246,20 +246,22 @@ export async function getFolderBreadcrumb(
       return { ok: false, error: "Access denied" };
     }
 
-    const breadcrumb: { id: string; name: string }[] = [];
-    let currentId: string | null = folderId;
+  const breadcrumb: { id: string; name: string }[] = [];
+  const allFolders = await prisma.documentFolder.findMany({
+    where: { userId },
+    select: { id: true, name: true, parentId: true },
+  });
+  const folderById = new Map(allFolders.map((f) => [f.id, f]));
+  const visited = new Set<string>();
+  let currentId: string | null = folderId;
 
-    while (currentId) {
-      const current: { id: string; name: string; parentId: string | null } | null = await prisma.documentFolder.findUnique({
-        where: { id: currentId },
-        select: { id: true, name: true, parentId: true },
-      });
-
-      if (!current) break;
-
-      breadcrumb.unshift({ id: current.id, name: current.name });
-      currentId = current.parentId;
-    }
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const current = folderById.get(currentId);
+    if (!current) break;
+    breadcrumb.unshift({ id: current.id, name: current.name });
+    currentId = current.parentId;
+  }
 
     return { ok: true, data: breadcrumb };
   } catch (error) {
@@ -294,24 +296,24 @@ export async function moveDocumentFolder(
     }
 
     if (newParentId) {
-      const newParent = await prisma.documentFolder.findUnique({
-        where: { id: newParentId },
-        select: { userId: true },
+      const allFolders = await prisma.documentFolder.findMany({
+        where: { userId },
+        select: { id: true, parentId: true },
       });
+      const folderById = new Map(allFolders.map((f) => [f.id, f]));
+      const newParent = folderById.get(newParentId);
 
-      if (!newParent || newParent.userId !== userId) {
+      if (!newParent) {
         return { ok: false, error: "Target folder not found" };
       }
 
       let depth = 1;
       let currentParentId: string | null = newParentId;
+      const visited = new Set<string>();
 
-      while (currentParentId && depth < MAX_FOLDER_DEPTH) {
-        const parent: { parentId: string | null } | null = await prisma.documentFolder.findUnique({
-          where: { id: currentParentId },
-          select: { parentId: true },
-        });
-
+      while (currentParentId && depth < MAX_FOLDER_DEPTH && !visited.has(currentParentId)) {
+        visited.add(currentParentId);
+        const parent = folderById.get(currentParentId);
         if (!parent) break;
         currentParentId = parent.parentId;
         depth++;
@@ -564,16 +566,23 @@ export async function getDocumentNotes(
       orderBy.createdAt = f.sortOrder;
     }
 
-    const [notes, total] = await Promise.all([
+    const [rawNotes, total] = await Promise.all([
       prisma.note.findMany({
         where,
         orderBy,
         skip: (f.page - 1) * f.pageSize,
         take: f.pageSize,
+        omit: { extractedText: true, embedHtml: true },
         include: noteInclude,
       }),
       prisma.note.count({ where }),
     ]);
+
+    const notes: NoteWithRelations[] = rawNotes.map((n) => ({
+      ...n,
+      extractedText: null,
+      embedHtml: null,
+    }));
 
     return { ok: true, data: { notes, total, page: f.page, pageSize: f.pageSize } };
   } catch (error) {
@@ -619,7 +628,7 @@ export async function searchDocumentNotes(
       return { ok: true, data: [] };
     }
 
-    const notes = await prisma.note.findMany({
+    const rawNotes = await prisma.note.findMany({
       where: {
         userId,
         isDocumentLibraryEntry: true,
@@ -631,8 +640,15 @@ export async function searchDocumentNotes(
       },
       orderBy: { createdAt: "desc" },
       take: 50,
+      omit: { extractedText: true, embedHtml: true },
       include: noteInclude,
     });
+
+    const notes: NoteWithRelations[] = rawNotes.map((n) => ({
+      ...n,
+      extractedText: null,
+      embedHtml: null,
+    }));
 
     return { ok: true, data: notes };
   } catch (error) {

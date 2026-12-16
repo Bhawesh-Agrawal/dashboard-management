@@ -137,16 +137,51 @@ export function DocumentLibrary({
 
   useEffect(() => {
     let active = true;
-    fetch("/api/health/storage", { credentials: "include" })
-      .then((res) => {
-        if (!active) return;
-        setStorageOffline(!res.ok);
-      })
-      .catch(() => {
-        if (active) setStorageOffline(true);
-      });
+    const CACHE_KEY = "acc_storage_health_v1";
+    const TTL_MS = 5 * 60_000;
+    try {
+      const cached = sessionStorage.getItem(CACHE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached) as { ok: boolean; checkedAt: number };
+        if (Date.now() - parsed.checkedAt < TTL_MS) {
+          queueMicrotask(() => {
+            if (active) setStorageOffline(!parsed.ok);
+          });
+          return () => {
+            active = false;
+          };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      fetch("/api/health/storage", { credentials: "include" })
+        .then((res) => {
+          try {
+            sessionStorage.setItem(
+              CACHE_KEY,
+              JSON.stringify({ ok: res.ok, checkedAt: Date.now() })
+            );
+          } catch {
+            // ignore storage errors
+          }
+          if (!active) return;
+          setStorageOffline(!res.ok);
+        })
+        .catch(() => {
+          if (active) setStorageOffline(true);
+        });
+    }, 300);
+
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, []);
 

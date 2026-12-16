@@ -1309,11 +1309,15 @@ function CalendarLegend() {
 
 // ─── Main CalendarView ────────────────────────────────────────────────────────
 
+import { db, type SyncGoogleCalendarEvent } from "@/lib/sync/db";
+
 export function CalendarView({
   userTimezone,
   deletedEventIds,
   externalTasks,
   externalEvents,
+  externalAcademicEntries,
+  externalGoogleEvents,
 }: {
   userTimezone?: string;
   deletedEventIds?: string[];
@@ -1329,6 +1333,8 @@ export function CalendarView({
     recurrenceRule?: string | null;
     recurrenceEnd?: string | null;
   }[];
+  externalAcademicEntries?: AcademicCalendarEntryItem[];
+  externalGoogleEvents?: SyncGoogleCalendarEvent[];
 } = {}) {
   const isMobile = useIsMobile();
   const deleteEvent = useDeleteEvent();
@@ -1432,7 +1438,28 @@ export function CalendarView({
         );
         if (res.ok) {
           const data = await res.json();
-          setServerEvents(data.events as CalendarEvent[]);
+          const fetched = data.events as CalendarEvent[];
+          setServerEvents(fetched);
+
+          // Mirror external Google events in Dexie for offline calendar rendering
+          if ("googleCalendarEvents" in db && Array.isArray(fetched)) {
+            const googleRows: SyncGoogleCalendarEvent[] = fetched
+              .filter((ev) => ev.id.startsWith("gcal-") || ev.isBirthday)
+              .map((ev) => ({
+                id: ev.id,
+                title: ev.title,
+                dateTime: ev.dateTime ?? ev.date,
+                endTime: ev.endDateTime ?? ev.endTime ?? null,
+                location: ev.location ?? null,
+                notes: ev.notes ?? null,
+                sourceName: null,
+                sourceColor: ev.courseColor ?? null,
+                isAllDay: !ev.time,
+              }));
+            if (googleRows.length > 0) {
+              void db.googleCalendarEvents.bulkPut(googleRows).catch(() => {});
+            }
+          }
         }
       } catch (error) {
         console.error("Failed to fetch calendar events:", error);
@@ -1484,12 +1511,15 @@ export function CalendarView({
     fetchEvents(currentYear, currentMonth);
   }, [currentYear, currentMonth, fetchEvents]);
 
+  const effectiveAcademicEntries =
+    academicEntries.length > 0 ? academicEntries : (externalAcademicEntries ?? []);
+
   const academicCalendarEvents = useMemo(() => {
-    if (!showAcademic || academicEntries.length === 0) return [];
+    if (!showAcademic || effectiveAcademicEntries.length === 0) return [];
     const rangeStart = toDateStr(new Date(currentYear, currentMonth - 1, 1));
     const rangeEnd = toDateStr(new Date(currentYear, currentMonth + 2, 0));
-    return academicEntriesToCalendarEvents(academicEntries, rangeStart, rangeEnd);
-  }, [showAcademic, academicEntries, currentYear, currentMonth]);
+    return academicEntriesToCalendarEvents(effectiveAcademicEntries, rangeStart, rangeEnd);
+  }, [showAcademic, effectiveAcademicEntries, currentYear, currentMonth]);
 
   // Merge local Dexie events/tasks (instant & offline-safe) with server events (classes, assessments, Google Calendar, Postgres-only)
   const events = useMemo(() => {
@@ -1506,16 +1536,32 @@ export function CalendarView({
     const merged: CalendarEvent[] = [];
 
     // Keep server-sourced items (classes, assessments, Google, plus any Postgres-only events not in Dexie)
-    for (const ev of serverEvents) {
-      if (ev.id.startsWith("task-")) {
-        const rawTaskId = ev.id.slice("task-".length);
-        if (localTaskIds.has(rawTaskId)) continue;
+    if (serverEvents.length > 0) {
+      for (const ev of serverEvents) {
+        if (ev.id.startsWith("task-")) {
+          const rawTaskId = ev.id.slice("task-".length);
+          if (localTaskIds.has(rawTaskId)) continue;
+        }
+        if (ev.id.startsWith("event-")) {
+          const rawEventId = extractRawEventId(ev.id);
+          if (localEventIds.has(rawEventId) || deletedSet.has(rawEventId)) continue;
+        }
+        merged.push(ev);
       }
-      if (ev.id.startsWith("event-")) {
-        const rawEventId = extractRawEventId(ev.id);
-        if (localEventIds.has(rawEventId) || deletedSet.has(rawEventId)) continue;
+    } else if (externalGoogleEvents && externalGoogleEvents.length > 0) {
+      for (const g of externalGoogleEvents) {
+        merged.push({
+          id: g.id,
+          title: g.title,
+          date: g.dateTime.slice(0, 10),
+          dateTime: g.dateTime,
+          endDateTime: g.endTime ?? undefined,
+          location: g.location ?? undefined,
+          notes: g.notes ?? undefined,
+          type: "event",
+          courseColor: g.sourceColor ?? undefined,
+        });
       }
-      merged.push(ev);
     }
 
     // Add live Dexie tasks
@@ -1681,7 +1727,7 @@ export function CalendarView({
     return `${MONTH_NAMES[currentMonth]} ${currentYear}`;
   }, [view, weekStart, selectedDate, currentMonth, currentYear]);
 
-  if (loading) return <CalendarSkeleton />;
+  if (loading && !hasExternalSource) return <CalendarSkeleton />;
 
   // Mobile layout: single unified mobile-first day agenda + week strip + month sheet
   if (isMobile) {

@@ -1,12 +1,21 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { useTasks, useRoutines, useEvents, useRoutineCompletions } from "@/lib/sync/hooks";
+import { useTasks, useRoutines, useEvents } from "@/lib/sync/hooks";
+import {
+  useDailyBriefsLocal,
+  useDsaDueSummaryLocal,
+  useFocusPageLocal,
+  useProjectsLocal,
+  useSemestersWithGpaLocal,
+  useTripsLocal,
+  useUserPrefsLocal,
+} from "@/lib/sync/read-hooks";
 import { db } from "@/lib/sync/db";
 import { useLiveQuery } from "dexie-react-hooks";
 import { TodayDashboard } from "@/features/dashboard/components/today-dashboard";
-import { getRoutinesWithStreaks } from "@/features/routines/lib/completions";
 import type { DsaDueSummary } from "@/features/dsa/lib/summary";
+import type { FocusTodaySummary } from "@/features/focus/lib/analytics-pure";
 import type { ReactNode } from "react";
 import type { TodayWeatherSummary } from "@/features/dashboard/components/weather-today-card";
 import type { BriefTodaySummary } from "@/features/briefs/components/brief-today-card";
@@ -16,6 +25,12 @@ import type { DashboardData } from "@/types";
 type ServerDashboardData = DashboardData & {
   widgetOrder: string[];
   hiddenWidgets: string[];
+  dsaSummary?: DsaDueSummary | null;
+  focusSummary?: FocusTodaySummary | null;
+  briefSummary?: BriefTodaySummary | null;
+  todayAcademicLines?: string[];
+  nextTrip?: NextTripSummary | null;
+  weatherSummary?: TodayWeatherSummary | null;
 };
 
 // Foreground-scoped cache: fetch /api/sync/dashboard once per foreground session,
@@ -25,8 +40,58 @@ let cachedDashboardEtag: string | null = null;
 let cachedDashboardFetchedAt = 0;
 const DASHBOARD_FOREGROUND_TTL_MS = 60_000;
 
+function computeLocalNextTrip(
+  trips: ReturnType<typeof useTripsLocal>["trips"],
+  segments: ReturnType<typeof useTripsLocal>["segments"],
+  nowMs: number
+): NextTripSummary | null {
+  const horizon = nowMs + 3 * 24 * 60 * 60_000;
+  const activeTrips = trips.filter((t) => t.status === "active");
+  for (const trip of activeTrips) {
+    const segs = segments
+      .filter((s) => s.tripId === trip.id)
+      .sort((a, b) => a.order - b.order);
+    const nextSeg = segs.find(
+      (s) =>
+        new Date(s.departAt).getTime() >= nowMs - 2 * 60 * 60_000 &&
+        new Date(s.departAt).getTime() <= horizon
+    );
+    if (nextSeg) {
+      const departMs = new Date(nextSeg.departAt).getTime();
+      return {
+        tripId: trip.id,
+        title: trip.title,
+        kind: trip.kind,
+        bookingRef: trip.bookingRef,
+        fileId: null,
+        fileMime: null,
+        isWithin24h: departMs - nowMs <= 24 * 60 * 60_000,
+        segment: {
+          id: nextSeg.id,
+          carrier: nextSeg.carrier,
+          number: nextSeg.number,
+          originCode: nextSeg.originCode,
+          originCity: nextSeg.originCity,
+          destCode: nextSeg.destCode,
+          destCity: nextSeg.destCity,
+          departAtIso: nextSeg.departAt,
+          departTz: nextSeg.departTz,
+          arriveAtIso: nextSeg.arriveAt,
+          arriveTz: nextSeg.arriveTz,
+          terminalDep: nextSeg.terminalDep,
+          gateDep: nextSeg.gateDep,
+          seat: nextSeg.seat,
+        },
+      };
+    }
+  }
+  return null;
+}
+
 export default function TodayPageClient({
   dsaSummary,
+  streakData,
+  focusSummary,
   weatherSummary,
   weatherSlot,
   briefSummary,
@@ -34,6 +99,8 @@ export default function TodayPageClient({
   nextTrip,
 }: {
   dsaSummary?: DsaDueSummary | null;
+  streakData?: DashboardData["streakData"] | null;
+  focusSummary?: FocusTodaySummary | null;
   weatherSummary?: TodayWeatherSummary | null;
   weatherSlot?: ReactNode;
   briefSummary?: BriefTodaySummary | null;
@@ -41,12 +108,19 @@ export default function TodayPageClient({
   nextTrip?: NextTripSummary | null;
 }) {
   const [serverData, setServerData] = useState<ServerDashboardData | null>(cachedDashboardPayload);
-  const [loading, setLoading] = useState(!cachedDashboardPayload);
+  const [mountNowMs] = useState(() => Date.now());
 
   // Read synced entities from Dexie
   const allTasks = useTasks();
   const routines = useRoutines();
   const events = useEvents();
+  const localSemestersState = useSemestersWithGpaLocal();
+  const localProjectsState = useProjectsLocal();
+  const localDsaDue = useDsaDueSummaryLocal();
+  const localFocusState = useFocusPageLocal();
+  const localBriefsState = useDailyBriefsLocal();
+  const localTripsState = useTripsLocal();
+  const localUserPrefs = useUserPrefsLocal();
 
   // Compute routines with streaks from Dexie completions
   const routinesWithStreaks = useLiveQuery(async () => {
@@ -128,7 +202,6 @@ export default function TodayPageClient({
         now - cachedDashboardFetchedAt < DASHBOARD_FOREGROUND_TTL_MS
       ) {
         setServerData(cachedDashboardPayload);
-        setLoading(false);
         return;
       }
 
@@ -155,8 +228,6 @@ export default function TodayPageClient({
         }
       } catch (error) {
         console.error("Failed to fetch dashboard server data:", error);
-      } finally {
-        setLoading(false);
       }
     }
     fetchServerData();
@@ -195,13 +266,34 @@ export default function TodayPageClient({
       }
     }
 
-    // Events
+    const startOfToday = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate(),
+      0,
+      0,
+      0,
+      0
+    );
+
+    // Events (exclude events that ended before today)
+    const seenEventKeys = new Set<string>();
     for (const event of events) {
+      const eventStart = new Date(event.dateTime);
+      const eventEnd = new Date(event.endTime || event.dateTime);
+      if (Number.isNaN(eventStart.getTime()) || Number.isNaN(eventEnd.getTime())) {
+        continue;
+      }
+      if (eventEnd < startOfToday) {
+        continue;
+      }
+      const itemType = event.eventType === "birthday" ? ("birthday" as const) : ("event" as const);
+      seenEventKeys.add(`${itemType}:${event.title.toLowerCase()}:${eventStart.toDateString()}`);
       deadlines.push({
         id: `event-${event.id}`,
         title: event.title,
-        date: new Date(event.dateTime),
-        type: "event" as const,
+        date: eventStart,
+        type: itemType,
         location: event.location ?? undefined,
       });
     }
@@ -209,9 +301,17 @@ export default function TodayPageClient({
     // Add server-only deadlines (birthdays from server)
     if (serverData?.upcomingDeadlines) {
       for (const d of serverData.upcomingDeadlines) {
+        const dDate = new Date(d.date);
+        if (Number.isNaN(dDate.getTime()) || dDate < startOfToday) {
+          continue;
+        }
+        const key = `${d.type}:${d.title.toLowerCase()}:${dDate.toDateString()}`;
+        if (seenEventKeys.has(key)) {
+          continue;
+        }
         deadlines.push({
           ...d,
-          date: new Date(d.date),
+          date: dDate,
         });
       }
     }
@@ -223,9 +323,73 @@ export default function TodayPageClient({
   // Merge routines from Dexie with server data
   const mergedRoutines = routinesWithStreaks.length > 0 ? routinesWithStreaks : serverData?.routines ?? [];
 
+  // Derive local fallbacks from Phase 4 Dexie read models
+  const localActiveProjects = useMemo(() => {
+    const msByProj = new Map<string, Array<{ isDone: boolean; weight: number }>>();
+    for (const m of localProjectsState.milestones) {
+      const list = msByProj.get(m.projectId) ?? [];
+      list.push({ isDone: m.isDone, weight: m.weight });
+      msByProj.set(m.projectId, list);
+    }
+    return localProjectsState.projects
+      .filter((p) => p.status !== "completed" && p.status !== "archived")
+      .slice(0, 5)
+      .map((p) => {
+        const ms = msByProj.get(p.id) ?? [];
+        const totalWeight = ms.reduce((sum, m) => sum + m.weight, 0);
+        const doneWeight = ms.filter((m) => m.isDone).reduce((sum, m) => sum + m.weight, 0);
+        return {
+          id: p.id,
+          name: p.name,
+          color: p.color,
+          progress: totalWeight > 0 ? Math.round((doneWeight / totalWeight) * 100) : 0,
+        };
+      });
+  }, [localProjectsState.projects, localProjectsState.milestones]);
+
+  const localBriefSummary = useMemo<BriefTodaySummary | null>(() => {
+    const candidates = [localBriefsState.morning, localBriefsState.midday, localBriefsState.evening]
+      .filter((b): b is NonNullable<typeof b> => Boolean(b))
+      .sort((a, b) => b.generatedAt.localeCompare(a.generatedAt));
+    const latest = candidates[0];
+    if (!latest) return null;
+    const payloadAny = latest.payload as unknown as {
+      headline?: string;
+      nextUpLine?: string | null;
+      pushSummary?: string;
+    };
+    return {
+      kind: latest.kind,
+      forDate: latest.forDate,
+      headline: payloadAny.headline,
+      nextUpLine: payloadAny.nextUpLine ?? null,
+      pushSummary: payloadAny.pushSummary || payloadAny.headline || "Daily brief available",
+    };
+  }, [localBriefsState.morning, localBriefsState.midday, localBriefsState.evening]);
+
+  const localNextTrip = computeLocalNextTrip(
+    localTripsState.trips,
+    localTripsState.segments,
+    mountNowMs
+  );
+
+  const localSgpa = useMemo(() => {
+    const current =
+      localSemestersState.semesters.find((s) => s.isActive && s.sgpa !== null) ??
+      localSemestersState.semesters.find((s) => s.sgpa !== null);
+    return current?.sgpa ? Number(current.sgpa) : null;
+  }, [localSemestersState.semesters]);
+
+  const localCgpa = useMemo(
+    () => (localSemestersState.cgpa ? Number(localSemestersState.cgpa) : null),
+    [localSemestersState.cgpa]
+  );
+
   // Build full DashboardData
   const dashboardData: DashboardData = {
-    hasCurrentSemester: serverData ? serverData.hasCurrentSemester ?? false : undefined,
+    hasCurrentSemester: serverData
+      ? serverData.hasCurrentSemester ?? false
+      : localSemestersState.semesters.some((s) => s.isActive),
     topTasks: topTasks as any,
     allOpenTasks: allOpenTasks as any,
     todayClasses: serverData?.todayClasses ?? [],
@@ -233,12 +397,15 @@ export default function TodayPageClient({
     attendanceAlerts: serverData?.attendanceAlerts ?? [],
     routines: mergedRoutines,
     tomorrowRoutines: serverData?.tomorrowRoutines ?? [],
-    streakData: serverData?.streakData ?? { activityMap: {}, currentStreak: 0 },
-    activeProjects: serverData?.activeProjects ?? [],
+    streakData: streakData ?? serverData?.streakData ?? { activityMap: {}, currentStreak: 0 },
+    activeProjects:
+      serverData?.activeProjects && serverData.activeProjects.length > 0
+        ? serverData.activeProjects
+        : localActiveProjects,
     latestReview: serverData?.latestReview ?? null,
     unviewedReviewCount: serverData?.unviewedReviewCount ?? 0,
-    sgpa: serverData?.sgpa ?? null,
-    cgpa: serverData?.cgpa ?? null,
+    sgpa: serverData?.sgpa ?? localSgpa,
+    cgpa: serverData?.cgpa ?? localCgpa,
   };
 
   const formattedDate = today.toLocaleDateString("en-US", {
@@ -246,21 +413,6 @@ export default function TodayPageClient({
     month: "long",
     day: "numeric",
   });
-
-  if (loading && !serverData) {
-    return (
-      <div>
-        <div className="mb-8">
-          <h1 className="page-heading">{formattedDate}</h1>
-        </div>
-        <div className="space-y-4">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-24 bg-muted animate-pulse rounded-lg" />
-          ))}
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div>
@@ -270,15 +422,16 @@ export default function TodayPageClient({
 
       <TodayDashboard
         data={dashboardData}
-        widgetOrder={serverData?.widgetOrder ?? []}
-        hiddenWidgets={serverData?.hiddenWidgets ?? []}
+        widgetOrder={serverData?.widgetOrder ?? localUserPrefs?.widgetOrder ?? []}
+        hiddenWidgets={serverData?.hiddenWidgets ?? localUserPrefs?.hiddenWidgets ?? []}
         userId="local"
-        dsaSummary={dsaSummary}
-        weatherSummary={weatherSummary}
+        dsaSummary={dsaSummary ?? serverData?.dsaSummary ?? localDsaDue}
+        focusSummary={focusSummary ?? serverData?.focusSummary ?? localFocusState.data?.todaySummary}
+        weatherSummary={weatherSummary ?? serverData?.weatherSummary}
         weatherSlot={weatherSlot}
-        briefSummary={briefSummary}
-        todayAcademicLines={todayAcademicLines}
-        nextTrip={nextTrip}
+        briefSummary={briefSummary ?? serverData?.briefSummary ?? localBriefSummary}
+        todayAcademicLines={todayAcademicLines ?? serverData?.todayAcademicLines}
+        nextTrip={nextTrip ?? serverData?.nextTrip ?? localNextTrip}
       />
     </div>
   );

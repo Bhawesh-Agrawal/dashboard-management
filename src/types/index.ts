@@ -96,6 +96,15 @@ export type DashboardData = {
   tomorrowRoutines: { id: string; name: string; specificTime: string | null }[];
   streakData: {
     activityMap: Record<string, number>;
+    activityBreakdown?: Record<
+      string,
+      {
+        routines: number;
+        tasks: number;
+        dsa: number;
+        focus: number;
+      }
+    >;
     currentStreak: number;
   };
   activeProjects: {

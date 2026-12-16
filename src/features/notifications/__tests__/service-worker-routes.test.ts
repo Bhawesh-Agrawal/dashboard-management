@@ -105,4 +105,13 @@ describe("Service Worker Route Validation & Push Attendance", () => {
       ).toBe(false);
     }
   });
+
+  it("uses transparent monochrome badge asset and drops expired push notifications", () => {
+    const badgePath = path.resolve(process.cwd(), "public/badge-72x72.png");
+    expect(fs.existsSync(badgePath)).toBe(true);
+    expect(swContent).toContain('badge: "/badge-72x72.png"');
+    expect(swContent).not.toContain('badge: "/icon-72x72.png"');
+    expect(swContent).toContain("expiresAt");
+    expect(swContent).toContain("Date.now() > expiresAt");
+  });
 });

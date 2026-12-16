@@ -14,6 +14,7 @@ import {
 import { DSA_CLASSIFICATIONS, DSA_DIFFICULTIES, type DsaDifficultyValue } from "../lib/schemas";
 import { AttemptLogSheet, type AttemptSheetTarget } from "./attempt-log-sheet";
 import { AddProblemDialog } from "./add-problem-dialog";
+import { StartFocusTrigger } from "@/features/focus/components/start-focus-trigger";
 
 interface ProblemsViewProps {
   problems: ProblemListItem[];
@@ -252,6 +253,15 @@ export function ProblemsView({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
+                  <StartFocusTrigger
+                    variant="compact"
+                    buttonLabel="Focus"
+                    targetType="dsa"
+                    dsaProblemId={p.id}
+                    dsaTopicId={p.topicId}
+                    label={p.title}
+                    className="min-h-[44px]"
+                  />
                   {p.sourceUrl && (
                     <a
                       href={p.sourceUrl}

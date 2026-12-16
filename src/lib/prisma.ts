@@ -77,16 +77,14 @@ function createPrismaClient() {
     globalForPrisma.pgPool ??
     new pg.Pool({
       connectionString,
-      max: 5,
+      max: 15,
       connectionTimeoutMillis: 5_000,
       idleTimeoutMillis: 30_000,
       statement_timeout: 15_000,
       ssl: buildPgSslConfig(connectionString),
     });
 
-  if (process.env.NODE_ENV !== "production") {
-    globalForPrisma.pgPool = pool;
-  }
+  globalForPrisma.pgPool = pool;
 
   const adapter = new PrismaPg(pool);
   const client = new PrismaClient({ adapter });
@@ -102,4 +100,4 @@ export const prisma: ReturnType<typeof createPrismaClient> = hasCurrentModels
   ? cachedPrisma
   : createPrismaClient();
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+globalForPrisma.prisma = prisma;

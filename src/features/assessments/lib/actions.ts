@@ -28,6 +28,9 @@ export async function createAssessment(data: {
   });
 
   revalidatePath(`/courses/${data.courseId}`);
+  revalidatePath(`/semesters/${course.semesterId}`);
+  revalidatePath("/semesters");
+  revalidatePath("/today");
   return assessment;
 }
 
@@ -42,6 +45,7 @@ export async function updateAssessment(
   const userId = await getCurrentUserId();
   const existing = await prisma.assessment.findFirst({
     where: { id, course: { semester: ownerWhere(userId) } },
+    include: { course: { select: { semesterId: true } } },
   });
   if (!existing) {
     throw new UnauthorizedError("Assessment not found or unauthorized");
@@ -56,6 +60,9 @@ export async function updateAssessment(
   });
 
   revalidatePath(`/courses/${assessment.courseId}`);
+  revalidatePath(`/semesters/${existing.course.semesterId}`);
+  revalidatePath("/semesters");
+  revalidatePath("/today");
   return assessment;
 }
 
@@ -63,6 +70,7 @@ export async function deleteAssessment(id: string, courseId: string) {
   const userId = await getCurrentUserId();
   const existing = await prisma.assessment.findFirst({
     where: { id, course: { id: courseId, semester: ownerWhere(userId) } },
+    include: { course: { select: { semesterId: true } } },
   });
   if (!existing) {
     throw new UnauthorizedError("Assessment not found or unauthorized");
@@ -70,6 +78,9 @@ export async function deleteAssessment(id: string, courseId: string) {
 
   await prisma.assessment.delete({ where: { id } });
   revalidatePath(`/courses/${courseId}`);
+  revalidatePath(`/semesters/${existing.course.semesterId}`);
+  revalidatePath("/semesters");
+  revalidatePath("/today");
 }
 
 

@@ -9,6 +9,7 @@ import {
 } from "@/features/semesters/lib/calendar-queries";
 import { generateOccurrences } from "@/features/attendance/lib/occurrences";
 import { getDsaDueSummary } from "@/features/dsa/lib/summary";
+import { getTodayFocusSummary } from "@/features/focus/lib/queries";
 import { getLocalTimeParts } from "@/features/notifications/lib/scheduler";
 import {
   fetchGoogleCalendarEvents,
@@ -120,12 +121,24 @@ async function getClassesForDate(
     timezone,
   });
 
+  const nonCancelled = occurrences.filter((occ) => occ.status !== "cancelled");
+  const courseIds = Array.from(new Set(nonCancelled.map((o) => o.courseId)));
+  const dateRecords =
+    courseIds.length > 0 && typeof prisma.attendanceRecord?.findMany === "function"
+      ? await prisma.attendanceRecord.findMany({
+          where: {
+            courseId: { in: courseIds },
+            date: dateUtc,
+          },
+          select: { courseId: true, classScheduleId: true, status: true },
+        })
+      : null;
+
   const classes: BriefClassItem[] = [];
   const endedUnmarkedClasses: BriefClassItem[] = [];
   let unmarkedCount = 0;
 
-  for (const occ of occurrences) {
-    if (occ.status === "cancelled") continue;
+  for (const occ of nonCancelled) {
     const course = courseById.get(occ.courseId);
     if (!course) continue;
 
@@ -138,14 +151,20 @@ async function getClassesForDate(
     };
     classes.push(classItem);
 
-    const record = await prisma.attendanceRecord.findFirst({
-      where: {
-        courseId: occ.courseId,
-        date: dateUtc,
-        OR: [{ classScheduleId: occ.classScheduleId }, { classScheduleId: null }],
-      },
-      select: { status: true },
-    });
+    const record = dateRecords
+      ? (dateRecords.find(
+          (r) =>
+            r.courseId === occ.courseId &&
+            (r.classScheduleId === occ.classScheduleId || r.classScheduleId === null)
+        ) ?? null)
+      : await prisma.attendanceRecord.findFirst({
+          where: {
+            courseId: occ.courseId,
+            date: dateUtc,
+            OR: [{ classScheduleId: occ.classScheduleId }, { classScheduleId: null }],
+          },
+          select: { status: true },
+        });
     if (!record || record.status === "not_marked") {
       unmarkedCount += 1;
       if (nowHm && occ.endTime <= nowHm) {
@@ -181,14 +200,15 @@ export async function generateAndPersistBrief(input: {
   const tomorrowStr = addDaysDateOnly(todayStr, 1);
   const forDate = input.kind === "evening" ? tomorrowStr : todayStr;
 
-  const locPref = await prisma.notificationPreference
-    .findFirst({
-      where: { userId: input.userId, locationLat: { not: null }, locationLon: { not: null } },
-      select: { locationName: true, locationLat: true, locationLon: true },
-    })
-    .catch(() => null);
-
-  const briefConfig = await getBriefUserConfig(input.userId);
+  const [locPref, briefConfig] = await Promise.all([
+    prisma.notificationPreference
+      .findFirst({
+        where: { userId: input.userId, locationLat: { not: null }, locationLon: { not: null } },
+        select: { locationName: true, locationLat: true, locationLon: true },
+      })
+      .catch(() => null),
+    getBriefUserConfig(input.userId),
+  ]);
   const includeAqi = input.includeAqi ?? briefConfig.includeAqi;
   const aiHeadline = input.aiHeadline ?? briefConfig.aiHeadline;
 
@@ -221,16 +241,25 @@ export async function generateAndPersistBrief(input: {
     pushSubCount,
     lastSemester,
     gcalConnected,
+    focusSummary,
+    todayClassInfo,
+    targetClassInfo,
+    academicEntriesForBrief,
   ] = await Promise.all([
     weatherPromise,
-    getDsaDueSummary(input.userId, now).catch(() => null),
+    getDsaDueSummary(input.userId, now, timezone).catch(() => null),
     prisma.task.findMany({
       where: {
         userId: input.userId,
         status: "open",
         dueDate: { not: null },
       },
-      include: { course: { select: { name: true } } },
+      select: {
+        id: true,
+        title: true,
+        dueDate: true,
+        course: { select: { name: true } },
+      },
       orderBy: [{ dueDate: "asc" }, { priority: "asc" }],
     }),
     prisma.event.findMany({
@@ -260,7 +289,12 @@ export async function generateAndPersistBrief(input: {
           lte: new Date(`${addDaysDateOnly(todayStr, 7)}T23:59:59.999Z`),
         },
       },
-      include: { course: { select: { name: true } } },
+      select: {
+        id: true,
+        componentType: true,
+        date: true,
+        course: { select: { name: true } },
+      },
       orderBy: { date: "asc" },
     }),
     prisma.note.findMany({
@@ -298,6 +332,14 @@ export async function generateAndPersistBrief(input: {
       })
       .catch(() => null),
     gcalConnectedPromise,
+    input.kind === "evening" || input.kind === "midday"
+      ? getTodayFocusSummary(input.userId, now, timezone).catch(() => null)
+      : Promise.resolve(null),
+    getClassesForDate(input.userId, todayStr, nowHm, timezone),
+    input.kind === "evening"
+      ? getClassesForDate(input.userId, tomorrowStr, undefined, timezone)
+      : Promise.resolve(null),
+    getAcademicEntriesForRange(input.userId, forDate, forDate),
   ]);
 
   let googleEventsForDate: BriefGoogleEventInput[] = [];
@@ -425,14 +467,6 @@ export async function generateAndPersistBrief(input: {
     };
   });
 
-  const [todayClassInfo, targetClassInfo, academicEntriesForBrief] = await Promise.all([
-    getClassesForDate(input.userId, todayStr, nowHm),
-    input.kind === "evening"
-      ? getClassesForDate(input.userId, tomorrowStr)
-      : Promise.resolve(null),
-    getAcademicEntriesForRange(input.userId, forDate, forDate),
-  ]);
-
   const activeClassInfo = targetClassInfo ?? todayClassInfo;
 
   let payload = buildBriefPayloadV2({
@@ -455,6 +489,17 @@ export async function generateAndPersistBrief(input: {
     dsaSummary,
     programmeDay,
     attemptsLast7Days,
+    focus: focusSummary
+      ? {
+          todayMinutes: focusSummary.todayMinutes,
+          todaySessions: focusSummary.todaySessions,
+          goalMinutes: focusSummary.goalMinutes,
+          goalPercent: focusSummary.goalPercent,
+          streakDays: focusSummary.streakDays,
+          pomodoroCompletionRate: focusSummary.pomodoroCompletionRate,
+          topTargets: focusSummary.topTargetsToday,
+        }
+      : null,
     recentNotes,
     weather,
     nudgeContext: {

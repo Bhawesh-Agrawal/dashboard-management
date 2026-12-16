@@ -5,27 +5,20 @@ import { SearchOverlay } from "@/features/search/components/search-overlay";
 import { OfflineBanner } from "@/components/shared/offline-banner";
 import { PageTransition } from "@/components/shared/page-transition";
 import { AccentSetter } from "@/components/shared/accent-setter";
-import { cookies } from "next/headers";
-
-export const dynamic = "force-dynamic";
-
 import { OverdueBanner } from "@/components/layout/overdue-banner";
 import { KeyboardFocusHelper } from "@/components/shared/keyboard-focus-helper";
 import { InstallAppHint } from "@/components/shared/install-app-hint";
+import { FocusProvider } from "@/features/focus/components/focus-provider";
 
-export default async function AppLayout({
+export default function AppLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const cookieStore = await cookies();
-  const accentColor = cookieStore.get("accent_color")?.value ?? null;
-  const hasAccentCookie = cookieStore.has("accent_color");
-
   return (
     <div className="min-h-dvh bg-background">
       <KeyboardFocusHelper />
-      <AccentSetter accentColor={accentColor} hasCookie={hasAccentCookie} />
+      <AccentSetter />
       {/* Offline banner */}
       <OfflineBanner />
 
@@ -50,7 +43,9 @@ export default async function AppLayout({
             paddingRight: "max(1rem, env(safe-area-inset-right, 0px))",
           }}
         >
-          <PageTransition>{children}</PageTransition>
+          <FocusProvider>
+            <PageTransition>{children}</PageTransition>
+          </FocusProvider>
         </div>
       </main>
 

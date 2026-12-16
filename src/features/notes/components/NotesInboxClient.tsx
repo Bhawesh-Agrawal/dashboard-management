@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useNotes as useDexieNotes } from "@/lib/sync/hooks";
 import {
   Archive,
   CheckSquare,
@@ -113,19 +115,78 @@ function formatContentTypeLabel(contentType?: string): string | null {
 }
 
 export interface NotesInboxClientProps {
-  initialNotes: InboxNoteRow[];
+  initialNotes?: InboxNoteRow[];
   openCaptureOnMount?: boolean;
 }
 
-export function NotesInboxClient({
+export function NotesInboxClient(props: NotesInboxClientProps) {
+  return (
+    <Suspense fallback={<div className="h-40 rounded-xl border border-border bg-card animate-pulse" />}>
+      <NotesInboxClientInner {...props} />
+    </Suspense>
+  );
+}
+
+function NotesInboxClientInner({
   initialNotes,
   openCaptureOnMount = false,
 }: NotesInboxClientProps) {
-  const [notes, setNotes] = useState<InboxNoteRow[]>(initialNotes);
+  const searchParams = useSearchParams();
+  const captureFromUrl = searchParams.get("capture") === "1";
+  const dexieNotes = useDexieNotes();
+
+  const [serverNotes, setServerNotes] = useState<InboxNoteRow[] | null>(
+    initialNotes ?? null
+  );
   const [filter, setFilter] = useState<FilterChipValue>("all");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
-  const [captureOpen, setCaptureOpen] = useState(openCaptureOnMount);
+  const [captureOpen, setCaptureOpen] = useState(openCaptureOnMount || captureFromUrl);
+
+  const mappedDexieNotes = useMemo<InboxNoteRow[]>(() => {
+    const q = search.trim().toLowerCase();
+    return dexieNotes
+      .filter((n) => {
+        const archivedAt = (n as unknown as { archivedAt?: string | null }).archivedAt ?? null;
+        if (filter === "archived") return archivedAt !== null;
+        if (archivedAt !== null) return false;
+        if (filter === "pinned") return n.isPinned;
+        const kind = (n as unknown as { kind?: string }).kind ?? "note";
+        if (filter !== "all" && kind !== filter) return false;
+        if (!q) return true;
+        return (
+          (n.title ?? "").toLowerCase().includes(q) ||
+          n.content.toLowerCase().includes(q) ||
+          n.tags.some((t) => t.toLowerCase().includes(q))
+        );
+      })
+      .slice(0, 50)
+      .map((n) => {
+        const nAny = n as unknown as {
+          kind?: string;
+          meta?: unknown;
+          archivedAt?: string | null;
+        };
+        return {
+          id: n.id,
+          kind: nAny.kind ?? "note",
+          title: n.title,
+          content: n.content,
+          sourceLink: n.sourceLink,
+          originalUrl: n.originalUrl,
+          thumbnailUrl: n.thumbnailUrl,
+          tags: n.tags ?? [],
+          meta: nAny.meta ?? null,
+          isPinned: n.isPinned,
+          archivedAt: nAny.archivedAt ? new Date(nAny.archivedAt) : null,
+          createdAt: new Date(n.createdAt),
+          updatedAt: new Date(n.updatedAt),
+        };
+      });
+  }, [dexieNotes, filter, search]);
+
+  const notes = serverNotes ?? mappedDexieNotes;
+  const setNotes = setServerNotes;
   const [importOpen, setImportOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -133,6 +194,7 @@ export function NotesInboxClient({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [taggingId, setTaggingId] = useState<string | null>(null);
   const [tagInput, setTagInput] = useState("");
+  const isInitialMountRef = useRef(true);
 
   const refreshInbox = useCallback(
     async (nextFilter: FilterChipValue = filter, nextSearch: string = search) => {
@@ -151,14 +213,20 @@ export function NotesInboxClient({
     [filter, search]
   );
 
-  // Debounced server-side search & filter
+  // Debounced server-side search & filter (skip redundant initial mount fetch when SSR already provided default list)
   useEffect(() => {
     if (filter === "files") return;
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false;
+      if (filter === "all" && search === "") {
+        return;
+      }
+    }
     const timer = setTimeout(() => {
       void refreshInbox(filter, search);
     }, 220);
     return () => clearTimeout(timer);
-  }, [filter, search, refreshInbox]);
+  }, [filter, search, refreshInbox, isInitialMountRef]);
 
   async function handlePin(id: string) {
     const res = await toggleNotePin(id);
@@ -287,6 +355,7 @@ export function NotesInboxClient({
               <div className="absolute right-0 top-12 z-30 w-48 rounded-xl border border-border bg-card p-1.5 shadow-lg space-y-1">
                 <Link
                   href="/notes/graph"
+                  prefetch={false}
                   onClick={() => setMoreOpen(false)}
                   className="flex min-h-[44px] items-center gap-2 rounded-lg px-3 text-sm text-foreground hover:bg-muted"
                 >
@@ -426,6 +495,7 @@ export function NotesInboxClient({
                         ) : (
                           <Link
                             href={`/notes/${row.id}`}
+                            prefetch={false}
                             className="block truncate text-sm font-medium text-foreground hover:underline"
                           >
                             {displayTitle}
@@ -572,6 +642,7 @@ export function NotesInboxClient({
                         )}
                         <Link
                           href={`/notes/${row.id}`}
+                          prefetch={false}
                           onClick={() => setOpenMenuId(null)}
                           className="flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 text-sm text-foreground hover:bg-muted"
                         >

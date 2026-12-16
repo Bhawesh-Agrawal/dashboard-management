@@ -44,21 +44,18 @@ export async function bulkCreateClassSchedulesAction(
     ? new Date(`${input.effectiveEndDate}T00:00:00.000Z`)
     : course.semester.endDate;
 
-  const created = [];
-  for (const dayOfWeek of Array.from(new Set(input.daysOfWeek))) {
-    const row = await prisma.classSchedule.create({
-      data: {
-        courseId: input.courseId,
-        dayOfWeek,
-        startTime: input.startTime,
-        endTime: input.endTime,
-        location: input.location || null,
-        effectiveStartDate: effStart,
-        effectiveEndDate: effEnd,
-      },
-    });
-    created.push(row);
-  }
+  const uniqueDays = Array.from(new Set(input.daysOfWeek));
+  const created = await prisma.classSchedule.createManyAndReturn({
+    data: uniqueDays.map((dayOfWeek) => ({
+      courseId: input.courseId,
+      dayOfWeek,
+      startTime: input.startTime,
+      endTime: input.endTime,
+      location: input.location || null,
+      effectiveStartDate: effStart,
+      effectiveEndDate: effEnd,
+    })),
+  });
 
   revalidatePath(`/semesters/${input.semesterId}`);
   revalidatePath(`/semesters/${input.semesterId}/timetable`);

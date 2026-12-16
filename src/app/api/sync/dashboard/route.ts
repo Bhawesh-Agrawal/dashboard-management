@@ -7,15 +7,30 @@ import {
   computeCGPA,
   computeAttendancePercent,
 } from "@/features/assessments/lib/calculations";
-import { computeCourseGrade } from "@/features/assessments/lib/queries";
+import { computeCoursesGradesBatch } from "@/features/assessments/lib/queries";
 import {
   fetchGoogleCalendarEvents,
   isGoogleCalendarConnected,
 } from "@/features/calendar/lib/google-calendar";
 import { getCurrentSemester } from "@/features/semesters/lib/current";
-import { getCalendarEntriesForSemester } from "@/features/semesters/lib/calendar-queries";
+import {
+  getAcademicEntriesForRange,
+  getCalendarEntriesForSemester,
+} from "@/features/semesters/lib/calendar-queries";
+import { semesterStatus } from "@/features/semesters/lib/status";
 import { generateOccurrences } from "@/features/attendance/lib/occurrences";
-import { formatDateOnly } from "@/lib/timezone";
+import { formatDateOnly, getTodayInTimezone } from "@/lib/timezone";
+import { addDaysToDateStr } from "@/features/dsa/lib/time";
+import { computeActivityStreak } from "@/features/routines/lib/streaks";
+import { withRequestTiming } from "@/lib/instrumentation/request-context";
+import { getDsaDueSummary } from "@/features/dsa/lib/summary";
+import { getTodayFocusSummary } from "@/features/focus/lib/queries";
+import { getUserPrefs } from "@/lib/user-prefs";
+import { getNextUpcomingTrip } from "@/features/tickets/lib/queries";
+import { buildTodayAcademicLines } from "@/features/dashboard/lib/today-academic";
+import { fetchRichWeather } from "@/features/briefs/lib/weather";
+import { getNow } from "@/lib/clock";
+import type { BriefKindV2 } from "@/features/briefs/lib/payload-v2";
 
 /**
  * Returns server-only dashboard data that isn't in the sync scope.
@@ -23,19 +38,24 @@ import { formatDateOnly } from "@/lib/timezone";
  * This route provides: classes, attendance, grades, projects, reviews, etc.
  */
 export async function GET(request: NextRequest) {
-  try {
+  return withRequestTiming(async () => {
+    try {
     const userId = await getCurrentUserId();
-    const today = new Date();
+    const today = getNow();
     const dayOfWeekMap: Record<string, string> = {
       0: "SUN", 1: "MON", 2: "TUE", 3: "WED", 4: "THU", 5: "FRI", 6: "SAT",
     };
-    const todayDayOfWeek = dayOfWeekMap[today.getDay()];
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowDayOfWeek = dayOfWeekMap[tomorrow.getDay()];
 
     const windowEnd = new Date(today);
     windowEnd.setDate(windowEnd.getDate() + 7);
+
+    const prefs = await getUserPrefs(userId);
+    const tz = prefs.timezone;
+    const todayStr = getTodayInTimezone(tz, today);
+    const tomorrowStr = addDaysToDateStr(todayStr, 1);
 
     const [
       activeSemester,
@@ -46,6 +66,12 @@ export async function GET(request: NextRequest) {
       latestReview,
       unviewedReviewCount,
       dashboardPref,
+      dsaSummary,
+      focusSummary,
+      academicEntriesToday,
+      upcomingTrip,
+      latestBrief,
+      weatherRich,
     ] = await Promise.all([
       getCurrentSemester(userId),
       prisma.event.findMany({
@@ -62,39 +88,12 @@ export async function GET(request: NextRequest) {
         },
         select: { id: true, name: true, specificTime: true },
       }),
-      // Activity streak — compute from routine completions in DB scoped to user
-      (async () => {
-        try {
-          const completions = await prisma.routineCompletion.findMany({
-            where: {
-              routine: { userId },
-              date: { gte: new Date(Date.now() - 180 * 24 * 60 * 60 * 1000) },
-            },
-            select: { date: true },
-          });
-          const dayMap: Record<string, number> = {};
-          for (const c of completions) {
-            const key = c.date.toISOString().split("T")[0];
-            dayMap[key] = (dayMap[key] || 0) + 1;
-          }
-          let currentStreak = 0;
-          const checkDate = new Date(today);
-          checkDate.setHours(0, 0, 0, 0);
-          while (true) {
-            const key = checkDate.toISOString().split("T")[0];
-            if (dayMap[key] && dayMap[key] > 0) {
-              currentStreak++;
-            } else {
-              break;
-            }
-            checkDate.setDate(checkDate.getDate() - 1);
-            if (currentStreak > 365) break;
-          }
-          return { activityMap: dayMap, currentStreak };
-        } catch {
-          return { activityMap: {}, currentStreak: 0 };
-        }
-      })(),
+      // Activity streak — unified across routines, tasks, DSA, and focus sessions
+      computeActivityStreak(180, userId).catch(() => ({
+        activityMap: {},
+        activityBreakdown: {},
+        currentStreak: 0,
+      })),
       prisma.project.findMany({
         where: { status: { notIn: ["completed", "archived"] } },
         include: { milestones: { select: { isDone: true, weight: true } } },
@@ -111,6 +110,27 @@ export async function GET(request: NextRequest) {
       prisma.userDashboardPreference.findUnique({
         where: { userId },
       }),
+      getDsaDueSummary(userId, today, tz).catch(() => null),
+      getTodayFocusSummary(userId, today, tz).catch(() => null),
+      getAcademicEntriesForRange(userId, todayStr, tomorrowStr).catch(() => []),
+      getNextUpcomingTrip(userId, today, 3).catch(() => null),
+      prisma.dailyBrief
+        .findFirst({
+          where: { userId },
+          orderBy: { generatedAt: "desc" },
+          select: { kind: true, forDate: true, payload: true },
+        })
+        .catch(() => null),
+      prefs.weatherLocation.latitude != null && prefs.weatherLocation.longitude != null
+        ? fetchRichWeather({
+            latitude: prefs.weatherLocation.latitude,
+            longitude: prefs.weatherLocation.longitude,
+            dateOnly: todayStr,
+            locationName: prefs.weatherLocation.name,
+            includeAqi: prefs.briefSettings.includeAqi,
+            now: today,
+          }).catch(() => null)
+        : Promise.resolve(null),
     ]);
 
     const todayStart = new Date(today);
@@ -246,27 +266,15 @@ export async function GET(request: NextRequest) {
           where: { semesterId: { in: semesterIds } },
         });
 
-        const courseIds = allCourses.map((c) => c.id);
-        const [allAssessments, allAttendance] = await Promise.all([
-          prisma.assessment.findMany({ where: { courseId: { in: courseIds } } }),
-          prisma.attendanceRecord.findMany({ where: { courseId: { in: courseIds } } }),
-        ]);
-
-        const semData = await Promise.all(
-          allSemesters.map(async (sem) => {
-            const semCourses = allCourses.filter((c) => c.semesterId === sem.id);
-            const totalCredits = semCourses.reduce((sum, c) => sum + c.credits, 0);
-            const grades = await Promise.all(
-              semCourses.map((course) =>
-                computeCourseGrade(course, {
-                  assessments: allAssessments.filter((a) => a.courseId === course.id),
-                  attendanceRecords: allAttendance.filter((a) => a.courseId === course.id),
-                })
-              )
-            );
-            return { sgpa: computeSGPA(grades), totalCredits };
-          })
-        );
+        const gradesByCourseId = await computeCoursesGradesBatch(allCourses);
+        const semData = allSemesters.map((sem) => {
+          const semCourses = allCourses.filter((c) => c.semesterId === sem.id);
+          const totalCredits = semCourses.reduce((sum, c) => sum + c.credits, 0);
+          const grades = semCourses.map(
+            (course) => gradesByCourseId.get(course.id) ?? { credits: course.credits, gradePoint: null }
+          );
+          return { sgpa: computeSGPA(grades), totalCredits };
+        });
 
         const completedSems = semData.filter((s) => s.sgpa !== null && s.totalCredits > 0);
         cgpa = computeCGPA(completedSems);
@@ -295,6 +303,67 @@ export async function GET(request: NextRequest) {
       };
     });
 
+    let briefSummary: {
+      kind: BriefKindV2;
+      forDate: string;
+      headline?: string;
+      nextUpLine: string | null;
+      pushSummary: string;
+    } | null = null;
+    if (latestBrief && latestBrief.payload && typeof latestBrief.payload === "object") {
+      const p = latestBrief.payload as Record<string, unknown>;
+      const kindMap: Record<string, BriefKindV2> = {
+        morning: "morning",
+        midday: "midday",
+        evening: "evening",
+      };
+      const kind = kindMap[latestBrief.kind] ?? "morning";
+      briefSummary = {
+        kind,
+        forDate: formatDateOnly(latestBrief.forDate),
+        headline: typeof p.headline === "string" ? p.headline : undefined,
+        nextUpLine: typeof p.nextUpLine === "string" ? p.nextUpLine : null,
+        pushSummary:
+          typeof p.pushSummary === "string"
+            ? p.pushSummary
+            : typeof p.headline === "string"
+              ? p.headline
+              : "Daily brief available",
+      };
+    }
+
+    const activeSemForToday = allSemesters.find((s) => semesterStatus(s, todayStr) === "active");
+    const upcomingSemForToday = !activeSemForToday
+      ? allSemesters.find((s) => semesterStatus(s, todayStr) === "upcoming")
+      : undefined;
+
+    const todayAcademicLines = buildTodayAcademicLines({
+      entries: academicEntriesToday,
+      todayStr,
+      tomorrowStr,
+      upcomingSemester: upcomingSemForToday
+        ? {
+            id: upcomingSemForToday.id,
+            name: upcomingSemForToday.name,
+            startDate: formatDateOnly(upcomingSemForToday.startDate),
+          }
+        : null,
+    });
+
+    const weatherSummary = weatherRich
+      ? {
+          locationName: weatherRich.locationName ?? prefs.weatherLocation.name ?? "Local",
+          currentTempC: weatherRich.currentTempC,
+          feelsLikeC: weatherRich.feelsLikeC,
+          tempMinC: weatherRich.tempMinC,
+          tempMaxC: weatherRich.tempMaxC,
+          summaryLine: weatherRich.summaryLine,
+          adviceLine: weatherRich.adviceLine,
+          usAqi: weatherRich.aqi?.usAqi ?? null,
+          aqiCategory: weatherRich.aqi?.category ?? null,
+        }
+      : null;
+
     return jsonWithEtag(request, {
       hasCurrentSemester: Boolean(activeSemester),
       todayClasses,
@@ -316,6 +385,12 @@ export async function GET(request: NextRequest) {
       unviewedReviewCount,
       sgpa,
       cgpa,
+      dsaSummary,
+      focusSummary,
+      briefSummary,
+      todayAcademicLines,
+      nextTrip: upcomingTrip,
+      weatherSummary,
       widgetOrder: (dashboardPref?.widgetOrder as string[]) || [],
       hiddenWidgets: dashboardPref?.hiddenWidgets || [],
     });
@@ -328,5 +403,6 @@ export async function GET(request: NextRequest) {
       { error: "Failed to fetch dashboard data" },
       { status: 500 }
     );
-  }
+    }
+  });
 }

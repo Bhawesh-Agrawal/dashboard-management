@@ -9,6 +9,7 @@ export type BriefCardId =
   | "deadlines"
   | "travel"
   | "study"
+  | "focus"
   | "notes"
   | "nudges"
   | "quickActions";
@@ -20,6 +21,7 @@ export const DEFAULT_CARD_ORDER: BriefCardId[] = [
   "deadlines",
   "travel",
   "study",
+  "focus",
   "notes",
   "nudges",
   "quickActions",
@@ -121,6 +123,20 @@ export interface BriefStudy {
   isConfigured: boolean;
 }
 
+export interface BriefFocusRecap {
+  todayMinutes: number;
+  todaySessions: number;
+  goalMinutes: number;
+  goalPercent: number;
+  streakDays: number;
+  pomodoroCompletionRate: number | null;
+  topTargets: Array<{
+    label: string;
+    targetType: string;
+    minutes: number;
+  }>;
+}
+
 export interface BriefNoteItem {
   id: string;
   title: string;
@@ -171,6 +187,7 @@ export interface BriefPayloadV2 {
   deadlines?: BriefDeadlines | null;
   travel?: BriefTravelV2Item[];
   study?: BriefStudy | null;
+  focus?: BriefFocusRecap | null;
   notes?: BriefNoteItem[];
   nudges?: BriefNudgeItem[];
   quickActions?: BriefQuickAction[];

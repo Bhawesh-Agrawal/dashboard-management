@@ -126,6 +126,39 @@ function parseHmToMinutes(hm: string): number | null {
   return h * 60 + m;
 }
 
+function formatNotificationTime(hour: number, minute: number): string {
+  const ampm = hour < 12 ? "AM" : "PM";
+  const displayHour = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour;
+  return `${displayHour}:${String(minute).padStart(2, "0")} ${ampm}`;
+}
+
+function formatHmTo12Hour(hm: string): string {
+  const [hStr, mStr] = hm.split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return hm;
+  return formatNotificationTime(h, m);
+}
+
+export function formatNotificationLocation(location: string | null | undefined): string {
+  if (!location) return "";
+  const trimmed = location.trim();
+  if (!trimmed) return "";
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.hostname.replace(/^www\./i, "");
+    } catch {
+      // Fall through to plain-text cleanup
+    }
+  }
+
+  const cleaned = trimmed.replace(/\s+/g, " ");
+  if (cleaned.length <= 36) return cleaned;
+  return `${cleaned.slice(0, 35)}…`;
+}
+
 function localDateUtcMidnight(dateOnly: string): Date {
   return new Date(`${dateOnly}T00:00:00.000Z`);
 }
@@ -214,17 +247,19 @@ export async function generateClassStartCandidates(
 
     const diffFromStart = targetTotal - local.totalMinutes;
     if (options?.force || (diffFromStart >= 0 && diffFromStart <= minutesBefore)) {
-      const locationPart = occ.location ? ` | ${occ.location}` : "";
+      const loc = formatNotificationLocation(occ.location);
+      const locationPart = loc ? ` · ${loc}` : "";
+      const scheduledFor = new Date(now.getTime() + Math.max(0, diffFromStart) * 60_000);
 
       candidates.push({
         userId,
         type: "class_start",
         entityId: schedule.id,
         occurrenceDate: local.dateOnly,
-        scheduledFor: now,
+        scheduledFor,
         dedupKey: buildDedupKey("class_start", schedule.id, local.dateOnly),
         title: "Class Starting Soon",
-        body: `${schedule.course.name} at ${occ.startTime}${locationPart}`,
+        body: `${schedule.course.name} at ${formatHmTo12Hour(occ.startTime)}${locationPart}`,
         url: `/courses/${schedule.courseId}`,
         actions: [
           { action: "snooze", title: "Snooze" },
@@ -284,51 +319,78 @@ export async function generateClassEndCandidates(
   });
 
   const candidates: NotificationCandidate[] = [];
+  const windowOccurrences = occurrences.filter((occ) => {
+    if (occ.status === "cancelled") return false;
+    const targetEnd = parseHmToMinutes(occ.endTime);
+    if (targetEnd === null) return false;
+    const diffFromEnd = local.totalMinutes - targetEnd;
+    return options?.force || (diffFromEnd >= 0 && diffFromEnd <= 20);
+  });
 
-  for (const occ of occurrences) {
-    if (occ.status === "cancelled") continue;
+  if (windowOccurrences.length === 0) return [];
+
+  const matchedCourseIds = Array.from(
+    new Set(
+      windowOccurrences
+        .map((occ) => scheduleById.get(occ.classScheduleId)?.courseId)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+  const batchedRecords =
+    matchedCourseIds.length > 0 && typeof prisma.attendanceRecord?.findMany === "function"
+      ? await prisma.attendanceRecord.findMany({
+          where: {
+            courseId: { in: matchedCourseIds },
+            date: todayUtc,
+          },
+          select: { courseId: true, classScheduleId: true, status: true },
+        })
+      : null;
+
+  for (const occ of windowOccurrences) {
     const schedule = scheduleById.get(occ.classScheduleId);
     if (!schedule) continue;
 
-    const targetEnd = parseHmToMinutes(occ.endTime);
-    if (targetEnd === null) continue;
+    const existing = batchedRecords
+      ? (batchedRecords.find(
+          (r) =>
+            r.courseId === schedule.courseId &&
+            (r.classScheduleId === schedule.id || r.classScheduleId === null)
+        ) ?? null)
+      : await prisma.attendanceRecord.findFirst({
+          where: {
+            courseId: schedule.courseId,
+            date: todayUtc,
+            OR: [{ classScheduleId: schedule.id }, { classScheduleId: null }],
+          },
+        });
+    if (existing && existing.status !== "not_marked") continue;
 
-    const diffFromEnd = local.totalMinutes - targetEnd;
-    if (options?.force || (diffFromEnd >= 0 && diffFromEnd <= 20)) {
-      const existing = await prisma.attendanceRecord.findFirst({
-        where: {
-          courseId: schedule.courseId,
-          date: todayUtc,
-          OR: [{ classScheduleId: schedule.id }, { classScheduleId: null }],
-        },
-      });
-      if (existing && existing.status !== "not_marked") continue;
+    const loc = formatNotificationLocation(occ.location);
+    const locationPart = loc ? ` · ${loc}` : "";
 
-      const locationPart = occ.location ? ` | ${occ.location}` : "";
-
-      candidates.push({
-        userId,
-        type: "class_end",
-        entityId: schedule.id,
-        occurrenceDate: local.dateOnly,
-        scheduledFor: now,
-        dedupKey: buildDedupKey("class_end", schedule.id, local.dateOnly),
-        title: "Class Ended",
-        body: `Did you attend ${schedule.course.name}?${locationPart}`,
-        url: `/courses/${schedule.courseId}`,
-        data: {
-          courseId: schedule.course.id,
-          classScheduleId: schedule.id,
-          date: local.dateOnly,
-        },
-        actions: [
-          { action: "mark_present", title: "Present" },
-          { action: "mark_absent", title: "Absent" },
-          { action: "snooze", title: "Snooze" },
-        ],
-        requireInteraction: true,
-      });
-    }
+    candidates.push({
+      userId,
+      type: "class_end",
+      entityId: schedule.id,
+      occurrenceDate: local.dateOnly,
+      scheduledFor: now,
+      dedupKey: buildDedupKey("class_end", schedule.id, local.dateOnly),
+      title: "Class Ended",
+      body: `Did you attend ${schedule.course.name}?${locationPart}`,
+      url: `/courses/${schedule.courseId}`,
+      data: {
+        courseId: schedule.course.id,
+        classScheduleId: schedule.id,
+        date: local.dateOnly,
+      },
+      actions: [
+        { action: "mark_present", title: "Present" },
+        { action: "mark_absent", title: "Absent" },
+        { action: "snooze", title: "Snooze" },
+      ],
+      requireInteraction: true,
+    });
   }
 
   return candidates;
@@ -374,7 +436,7 @@ export async function generateTaskDueCandidates(
 
     const diffMinutes = dueLocal.totalMinutes - local.totalMinutes;
     if (options?.force || (diffMinutes >= 0 && diffMinutes <= minutesBefore)) {
-      const hm = `${String(dueLocal.hour).padStart(2, "0")}:${String(dueLocal.minute).padStart(2, "0")}`;
+      const timeStr = formatNotificationTime(dueLocal.hour, dueLocal.minute);
       const coursePart = task.course ? ` · ${task.course.name}` : "";
       candidates.push({
         userId,
@@ -384,7 +446,7 @@ export async function generateTaskDueCandidates(
         scheduledFor: task.dueDate,
         dedupKey: buildDedupKey("task_due", task.id, local.dateOnly),
         title: "Task Reminder",
-        body: `${task.title} at ${hm}${coursePart}`,
+        body: `${task.title} at ${timeStr}${coursePart}`,
         url: "/tasks",
         actions: [{ action: "view", title: "View Tasks" }],
         requireInteraction: true,
@@ -428,8 +490,9 @@ export async function generateCalendarEventCandidates(
 
     const diffMinutes = eventLocal.totalMinutes - local.totalMinutes;
     if (options?.force || (diffMinutes >= 0 && diffMinutes <= minutesBefore)) {
-      const hm = `${String(eventLocal.hour).padStart(2, "0")}:${String(eventLocal.minute).padStart(2, "0")}`;
-      const locationPart = event.location ? ` · ${event.location}` : "";
+      const timeStr = formatNotificationTime(eventLocal.hour, eventLocal.minute);
+      const loc = formatNotificationLocation(event.location);
+      const locationPart = loc ? ` · ${loc}` : "";
       candidates.push({
         userId,
         type: "calendar_event",
@@ -438,7 +501,7 @@ export async function generateCalendarEventCandidates(
         scheduledFor: event.dateTime,
         dedupKey: buildDedupKey("calendar_event", event.id, local.dateOnly),
         title: event.title,
-        body: `Starts at ${hm}${locationPart}`,
+        body: `Starts at ${timeStr}${locationPart}`,
         url: "/calendar",
         actions: [{ action: "view", title: "View Calendar" }],
         requireInteraction: true,

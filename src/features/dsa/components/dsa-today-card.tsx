@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowRight, Code2 } from "lucide-react";
 import type { DsaDueSummary } from "../lib/summary";
+import { StartFocusTrigger } from "@/features/focus/components/start-focus-trigger";
 
 export function DsaTodayCard({ summary }: { summary?: DsaDueSummary | null }) {
   if (!summary || !summary.isConfigured) {
@@ -45,6 +46,13 @@ export function DsaTodayCard({ summary }: { summary?: DsaDueSummary | null }) {
       </div>
 
       <div className="flex flex-wrap gap-2">
+        <StartFocusTrigger
+          variant="button"
+          buttonLabel="Focus"
+          targetType="dsa"
+          label="DSA Practice"
+          className="flex-1"
+        />
         <Link
           href="/dsa/problems"
           prefetch={false}

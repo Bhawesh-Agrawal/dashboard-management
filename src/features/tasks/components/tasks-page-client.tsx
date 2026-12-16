@@ -1,8 +1,9 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTasks, useCourses } from "@/lib/sync/hooks";
+import { useProjectsLocal, useSemestersLocal } from "@/lib/sync/read-hooks";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { TaskList } from "@/features/tasks/components/task-list";
@@ -17,16 +18,38 @@ export interface TasksPageProject {
 }
 
 function TasksPageInner({
-  projects,
-  endedSemesterIds,
+  projects: initialProjects,
+  endedSemesterIds: initialEndedSemesterIds,
 }: {
-  projects: TasksPageProject[];
-  endedSemesterIds: string[];
+  projects?: TasksPageProject[];
+  endedSemesterIds?: string[];
 }) {
   const searchParams = useSearchParams();
   const status = searchParams.get("status") || "open";
   const project = searchParams.get("project") || "";
   const course = searchParams.get("course") || "";
+
+  const localProjectsState = useProjectsLocal();
+  const localSemesters = useSemestersLocal();
+  const [mountNowMs] = useState(() => Date.now());
+
+  const projects = useMemo(
+    () =>
+      initialProjects ??
+      localProjectsState.projects.map((p) => ({
+        id: p.id,
+        name: p.name,
+        color: p.color,
+      })),
+    [initialProjects, localProjectsState.projects]
+  );
+
+  const endedSemesterIds = useMemo(() => {
+    if (initialEndedSemesterIds) return initialEndedSemesterIds;
+    return localSemesters
+      .filter((s) => new Date(s.endDate).getTime() < mountNowMs)
+      .map((s) => s.id);
+  }, [initialEndedSemesterIds, localSemesters, mountNowMs]);
 
   const tasks = useTasks({
     status: status as "open" | "done" | "all",
@@ -79,8 +102,8 @@ function TasksPageInner({
 }
 
 export default function TasksPageClient({
-  projects = [],
-  endedSemesterIds = [],
+  projects,
+  endedSemesterIds,
 }: {
   projects?: TasksPageProject[];
   endedSemesterIds?: string[];

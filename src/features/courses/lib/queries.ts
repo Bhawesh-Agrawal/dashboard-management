@@ -7,6 +7,14 @@ const courseInclude = {
   semester: {
     include: {
       academicCalendarEntries: { orderBy: { startDate: "asc" as const } },
+      gradingConfigs: {
+        where: { courseId: null },
+        orderBy: { minPercent: "desc" as const },
+      },
+      attendanceMarksConfigs: {
+        where: { courseId: null },
+        orderBy: { minPercent: "desc" as const },
+      },
     },
   },
   classSchedules: {
@@ -15,8 +23,15 @@ const courseInclude = {
   },
   attendanceRecords: { orderBy: { date: "desc" as const } },
   assessments: { orderBy: { date: "asc" as const } },
-  tasks: { orderBy: { dueDate: "asc" as const } },
-  notes: { orderBy: { createdAt: "desc" as const } },
+  tasks: {
+    orderBy: { dueDate: "asc" as const },
+    take: 100,
+  },
+  notes: {
+    orderBy: { createdAt: "desc" as const },
+    omit: { extractedText: true, embedHtml: true },
+    take: 50,
+  },
   gradingConfigs: { orderBy: { minPercent: "desc" as const } },
   attendanceMarksConfigs: { orderBy: { minPercent: "desc" as const } },
 };

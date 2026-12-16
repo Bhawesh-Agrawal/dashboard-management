@@ -35,6 +35,15 @@ export const DEFAULT_GRADING_CONFIG = [
   { minPercent: 0, gradePoint: 0 },
 ] as const;
 
+// Built-in 4-point scale preset (integer grade points)
+export const FOUR_POINT_GRADING_CONFIG = [
+  { minPercent: 90, gradePoint: 4 },
+  { minPercent: 80, gradePoint: 3 },
+  { minPercent: 70, gradePoint: 2 },
+  { minPercent: 60, gradePoint: 1 },
+  { minPercent: 0, gradePoint: 0 },
+] as const;
+
 // Default attendance-to-marks table (out of 5)
 export const DEFAULT_ATTENDANCE_MARKS_CONFIG = [
   { minPercent: 95, marks: 5 },

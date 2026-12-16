@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { updateRoutine, deleteRoutine } from "@/features/routines/lib/actions";
+import { useUpdateRoutine, useDeleteRoutine } from "@/lib/sync/hooks";
 import { DAY_NAMES } from "@/lib/constants";
 import {
   Dialog,
@@ -29,13 +29,15 @@ export function EditRoutineDialog({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [activeDays, setActiveDays] = useState<("MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN")[]>(routine.activeDays);
+  const updateRoutineOffline = useUpdateRoutine();
+  const deleteRoutineOffline = useDeleteRoutine();
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await updateRoutine(routine.id, {
+    await updateRoutineOffline(routine.id, {
       name: formData.get("name") as string,
       timeOfDay: formData.get("timeOfDay") as "morning" | "afternoon" | "evening" | "anytime",
       specificTime: (formData.get("specificTime") as string) || null,
@@ -52,7 +54,7 @@ export function EditRoutineDialog({
   async function handleDelete() {
     if (!confirm("Delete this routine?")) return;
     setLoading(true);
-    await deleteRoutine(routine.id);
+    await deleteRoutineOffline(routine.id);
     setLoading(false);
     setOpen(false);
   }

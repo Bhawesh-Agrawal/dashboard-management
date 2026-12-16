@@ -1,21 +1,46 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight } from "lucide-react";
-import { prisma } from "@/lib/prisma";
-import { getCurrentUserId } from "@/lib/auth";
+import { useOpenTasks } from "@/lib/sync/hooks";
 
-export async function OverdueBanner() {
-  const userId = await getCurrentUserId();
-  const now = new Date();
+/**
+ * Displays a persistent banner when open tasks in local Dexie are past due.
+ * Runs 100% client-side so AppLayout never executes DB queries on navigation.
+ */
+export function OverdueBanner() {
+  const openTasks = useOpenTasks();
+  const [nowMs, setNowMs] = useState<number | null>(null);
 
-  const overdueCount = await prisma.task.count({
-    where: {
-      status: "open",
-      dueDate: { lt: now },
-      OR: [{ userId }, { userId: null }],
-    },
-  });
+  useEffect(() => {
+    const initialTimer = window.setTimeout(() => {
+      setNowMs(Date.now());
+    }, 0);
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 60_000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, []);
 
-  if (overdueCount === 0) return null;
+  const overdueCount = useMemo(() => {
+    if (nowMs === null) return 0;
+    let count = 0;
+    for (const task of openTasks) {
+      if (task.dueDate) {
+        const dueMs = Date.parse(task.dueDate);
+        if (!Number.isNaN(dueMs) && dueMs < nowMs) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }, [nowMs, openTasks]);
+
+  if (nowMs === null || overdueCount === 0) return null;
 
   return (
     <div className="bg-destructive/10 border-b border-destructive/20 px-4 py-2 text-xs sm:text-sm font-medium text-destructive">
@@ -28,6 +53,7 @@ export async function OverdueBanner() {
         </div>
         <Link
           href="/tasks"
+          prefetch={false}
           className="inline-flex items-center gap-1 shrink-0 font-medium hover:underline text-destructive"
         >
           <span>View Tasks</span>

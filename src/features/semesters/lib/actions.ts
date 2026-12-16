@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { getCurrentUserId, UnauthorizedError } from "@/lib/auth";
 import { ownerWhere } from "@/lib/owner-scoping";
+import { invalidateGradingConfigCache } from "@/features/assessments/lib/calculations";
 
 export async function createSemester(data: {
   name: string;
@@ -52,8 +53,21 @@ export async function updateSemester(
     },
   });
 
+  if (data.gradingScale && data.gradingScale !== existing.gradingScale) {
+    const courses = await prisma.course.findMany({
+      where: { semesterId: id },
+      select: { id: true },
+    });
+    const courseIds = courses.map((c) => c.id);
+    invalidateGradingConfigCache(courseIds);
+    for (const cid of courseIds) {
+      revalidatePath(`/courses/${cid}`);
+    }
+  }
+
   revalidatePath("/semesters");
   revalidatePath(`/semesters/${id}`);
+  revalidatePath("/today");
   return semester;
 }
 

@@ -87,6 +87,22 @@ export interface ReviewDataSummary {
     endTime: string;
     location: string | null;
   }[];
+  focus?: {
+    totalMinutes: number;
+    previousPeriodMinutes: number;
+    sessionsCount: number;
+    completedCount: number;
+    cancelledCount: number;
+    avgRating: number | null;
+    byTargetType: Record<string, number>;
+    topTargets: Array<{ label: string; targetType: string; minutes: number }>;
+    peakWindow: string | null;
+    estimateComparisons: Array<{
+      title: string;
+      estimatedMin: number;
+      actualMin: number;
+    }>;
+  };
   periodStart: Date;
   periodEnd: Date;
 }

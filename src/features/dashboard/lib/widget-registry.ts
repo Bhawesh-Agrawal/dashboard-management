@@ -14,7 +14,8 @@ export type WidgetId =
   | "SemesterSnapshot"
   | "ContributionGraph"
   | "ActiveUpcoming"
-  | "DsaSummary";
+  | "DsaSummary"
+  | "FocusToday";
 
 export type WidgetColumn = "main" | "sidebar";
 
@@ -30,6 +31,7 @@ export const WIDGET_REGISTRY: Record<
   ReviewPreviewWidget: { label: "Latest Review", defaultColumn: "sidebar" },
   AttendanceAlerts: { label: "Attendance Alerts", defaultColumn: "sidebar" },
   DsaSummary: { label: "DSA Revisions", defaultColumn: "sidebar" },
+  FocusToday: { label: "Focus Timer", defaultColumn: "sidebar" },
   TomorrowRoutines: { label: "Tomorrow's Routines", defaultColumn: "sidebar" },
   FocusCarousel: { label: "Focus", defaultColumn: "sidebar" },
   SemesterSnapshot: { label: "Semester Snapshot", defaultColumn: "sidebar" },
@@ -47,6 +49,7 @@ export const DEFAULT_MAIN_ORDER: WidgetId[] = [
 
 export const DEFAULT_SIDEBAR_ORDER: WidgetId[] = [
   "ActiveUpcoming",
+  "FocusToday",
   "DsaSummary",
   "ReviewPreviewWidget",
   "AttendanceAlerts",

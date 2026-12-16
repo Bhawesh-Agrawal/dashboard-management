@@ -9,8 +9,11 @@ import {
   useCallback,
   useSyncExternalStore,
 } from "react";
+import { usePathname } from "next/navigation";
 import { syncManager } from "./sync-manager";
 import { subscribeToRealtime } from "./realtime";
+
+const INITIAL_SEED_DONE_KEY = "acc_initial_seed_done_v1";
 
 interface SyncContextValue {
   isSeeding: boolean;
@@ -27,7 +30,7 @@ interface SyncContextValue {
 
 const SyncContext = createContext<SyncContextValue>({
   isSeeding: false,
-  isReady: false,
+  isReady: true,
   isOnline: true,
   isSyncing: false,
   dirtyCount: 0,
@@ -43,8 +46,14 @@ export function useSync() {
 }
 
 export function SyncProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const isAuthRoute =
+    pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname.startsWith("/auth");
+
   const [isSeeding, setIsSeeding] = useState(false);
-  const [isReady, setIsReady] = useState(false);
+  const [isReady, setIsReady] = useState(true);
   const [isOnline, setIsOnline] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const snapshot = useSyncExternalStore(
@@ -54,38 +63,51 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   );
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasInitializedRef = useRef(false);
 
-  // ─── Initialize sync on mount ──────────────────────────────
+  // ─── Initialize sync once authenticated (never on /login before auth) ─
 
   useEffect(() => {
+    if (isAuthRoute || hasInitializedRef.current) return;
+    hasInitializedRef.current = true;
     let cancelled = false;
 
     async function init() {
       try {
-        // Check if Dexie has data (not a fresh device)
+        // Request persistent IndexedDB storage so the browser won't evict offline state
+        if (typeof navigator !== "undefined" && navigator.storage?.persist) {
+          void navigator.storage.persist().catch(() => {});
+        }
+        setIsReady(true);
+        const alreadySeeded =
+          typeof window !== "undefined" &&
+          window.localStorage.getItem(INITIAL_SEED_DONE_KEY) === "1";
+
         const taskCount = await import("./db").then((m) => m.db.tasks.count());
 
-        if (taskCount === 0) {
-          // Fresh device — seed from API
+        if (!alreadySeeded && taskCount === 0) {
+          // Fresh device — seed asynchronously without blocking UI render
           setIsSeeding(true);
           try {
             await syncManager.seedAll();
+            if (typeof window !== "undefined") {
+              window.localStorage.setItem(INITIAL_SEED_DONE_KEY, "1");
+            }
           } catch (error) {
             console.error("[SyncProvider] Seed failed:", error);
+          } finally {
+            if (!cancelled) setIsSeeding(false);
           }
-          setIsSeeding(false);
-        }
-
-        if (!cancelled) {
-          setIsReady(true);
+        } else if (taskCount > 0 && !alreadySeeded && typeof window !== "undefined") {
+          window.localStorage.setItem(INITIAL_SEED_DONE_KEY, "1");
         }
 
         // Subscribe to Supabase Realtime
         unsubscribeRef.current = subscribeToRealtime();
 
-        // Push any dirty rows from previous offline sessions and refresh clean rows from server
+        // Push dirty rows and refresh clean rows asynchronously
         if (navigator.onLine) {
-          if (taskCount > 0) {
+          if (alreadySeeded || taskCount > 0) {
             void syncManager.pullAll().catch(() => {});
           } else {
             void syncManager.pushDirtyRows();
@@ -93,16 +115,14 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (error) {
         console.error("[SyncProvider] Init failed:", error);
-        if (!cancelled) {
-          setIsReady(true); // Still mark as ready so UI can render
-        }
       }
     }
 
-    init();
+    void init();
+  }, [isAuthRoute]);
 
+  useEffect(() => {
     return () => {
-      cancelled = true;
       unsubscribeRef.current?.();
       syncManager.destroy();
     };
@@ -113,8 +133,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     function handleOnline() {
       setIsOnline(true);
-      // Retry dirty rows when coming back online
-      syncManager.pushDirtyRows();
+      if (!isAuthRoute) {
+        void syncManager.pushDirtyRows();
+      }
     }
 
     function handleOffline() {
@@ -129,17 +150,18 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, []);
+  }, [isAuthRoute]);
 
   // ─── App foreground detection (retry on visibility change) ─
 
   useEffect(() => {
+    if (isAuthRoute) return;
+
     function handleVisibilityChange() {
       if (document.visibilityState === "visible" && navigator.onLine) {
-        // Debounce: wait 1s after becoming visible
         if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
         pushTimerRef.current = setTimeout(() => {
-          syncManager.pushDirtyRows();
+          void syncManager.pushDirtyRows();
         }, 1000);
       }
     }
@@ -149,7 +171,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
     };
-  }, []);
+  }, [isAuthRoute]);
 
   const pushDirtyRows = useCallback(async () => {
     await syncManager.pushDirtyRows();

@@ -54,7 +54,7 @@ export function FullscreenTicketViewer({
     let revokedUrl: string | null = null;
     let active = true;
 
-    void getCachedDocumentBlobUrl(remoteUrl)
+    void getCachedDocumentBlobUrl(fileId)
       .then((cachedUrl) => {
         if (!active) return;
         if (cachedUrl) {

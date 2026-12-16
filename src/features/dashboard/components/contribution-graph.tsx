@@ -2,6 +2,11 @@
 
 import { useMemo, useState } from "react";
 import type { DashboardData } from "@/types";
+import { formatLocalDateKey } from "@/lib/timezone";
+import {
+  formatActivityBreakdownSummary,
+  formatActivityCountLabel,
+} from "@/features/dashboard/lib/activity-display";
 import { Flame } from "lucide-react";
 
 const INTENSITY_COLORS = [
@@ -36,7 +41,7 @@ export function ContributionGraph({
   streakData: DashboardData["streakData"];
 }) {
   const [hoveredDay, setHoveredDay] = useState<string | null>(null);
-  const { activityMap, currentStreak } = streakData;
+  const { activityMap, activityBreakdown, currentStreak } = streakData;
 
   // Build the grid: last 180 days (desktop) / 90 days (mobile)
   const gridDays = useMemo(() => {
@@ -45,7 +50,7 @@ export function ContributionGraph({
     for (let i = 179; i >= 0; i--) {
       const d = new Date(today);
       d.setDate(d.getDate() - i);
-      const key = d.toISOString().split("T")[0];
+      const key = formatLocalDateKey(d);
       days.push({ date: d, key, count: activityMap[key] || 0 });
     }
     return days;
@@ -68,6 +73,11 @@ export function ContributionGraph({
     return result;
   }, [gridDays]);
 
+  const hoveredCount = hoveredDay ? activityMap[hoveredDay] || 0 : 0;
+  const hoveredBreakdown = hoveredDay
+    ? formatActivityBreakdownSummary(activityBreakdown?.[hoveredDay])
+    : "";
+
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
@@ -83,7 +93,12 @@ export function ContributionGraph({
       {/* Tooltip */}
       {hoveredDay && (
         <div className="text-xs text-muted-foreground mb-2">
-          {formatDate(hoveredDay)}: {activityMap[hoveredDay] || 0} activities
+          <span>
+            {formatDate(hoveredDay)}: {formatActivityCountLabel(hoveredCount)}
+          </span>
+          {hoveredBreakdown && (
+            <span className="ml-1.5 text-foreground/80">({hoveredBreakdown})</span>
+          )}
         </div>
       )}
 
@@ -92,28 +107,39 @@ export function ContributionGraph({
         <div className="flex gap-[2px] sm:gap-[3px] min-w-max">
           {weeks.map((week, wi) => (
             <div key={wi} className="flex flex-col gap-[2px] sm:gap-[3px]">
-              {week.map((day) => (
-                <button
-                  key={day.key}
-                  className={`h-3 w-3 sm:h-2.5 sm:w-2.5 rounded-sm ${getIntensityClass(day.count)} transition-colors hover:ring-1 hover:ring-foreground/20 touch-manipulation`}
-                  onMouseEnter={() => setHoveredDay(day.key)}
-                  onMouseLeave={() => setHoveredDay(null)}
-                  onClick={() => setHoveredDay(hoveredDay === day.key ? null : day.key)}
-                  aria-label={`${formatDate(day.key)}: ${day.count} activities`}
-                />
-              ))}
+              {week.map((day) => {
+                const daySummary = formatActivityBreakdownSummary(
+                  activityBreakdown?.[day.key]
+                );
+                const label = `${formatDate(day.key)}: ${formatActivityCountLabel(day.count)}${
+                  daySummary ? ` (${daySummary})` : ""
+                }`;
+                return (
+                  <button
+                    key={day.key}
+                    className={`h-3 w-3 sm:h-2.5 sm:w-2.5 rounded-sm ${getIntensityClass(day.count)} transition-colors hover:ring-1 hover:ring-foreground/20 touch-manipulation`}
+                    onMouseEnter={() => setHoveredDay(day.key)}
+                    onMouseLeave={() => setHoveredDay(null)}
+                    onClick={() => setHoveredDay(hoveredDay === day.key ? null : day.key)}
+                    aria-label={label}
+                  />
+                );
+              })}
             </div>
           ))}
         </div>
       </div>
 
       {/* Legend */}
-      <div className="flex items-center gap-1 mt-2 text-[0.6rem] text-muted-foreground">
-        <span>Less</span>
-        {INTENSITY_COLORS.map((cls, i) => (
-          <div key={i} className={`h-2 w-2 rounded-sm ${cls}`} />
-        ))}
-        <span>More</span>
+      <div className="flex items-center justify-between gap-2 mt-2 text-[0.6rem] text-muted-foreground">
+        <div className="flex items-center gap-1">
+          <span>Less</span>
+          {INTENSITY_COLORS.map((cls, i) => (
+            <div key={i} className={`h-2 w-2 rounded-sm ${cls}`} />
+          ))}
+          <span>More</span>
+        </div>
+        <span>Routines · Tasks · DSA · Focus</span>
       </div>
     </div>
   );

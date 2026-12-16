@@ -8,17 +8,25 @@ import {
 } from "@/features/widget/lib/actions";
 import { Smartphone, Check, X, Loader2, Copy, AlertTriangle } from "lucide-react";
 
-export function WidgetAccessSettings() {
+export function WidgetAccessSettings({
+  initialStatus,
+}: {
+  initialStatus?: {
+    exists: boolean;
+    lastUsedAt: Date | null;
+  };
+}) {
   const [status, setStatus] = useState<{
     exists: boolean;
     lastUsedAt: Date | null;
-  } | null>(null);
+  } | null>(initialStatus ?? null);
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {
+    if (initialStatus !== undefined) return;
     getWidgetTokenStatus().then(setStatus);
-  }, []);
+  }, [initialStatus]);
 
   async function handleGenerate() {
     if (!confirm("Generate a new widget token? Any existing token will be revoked.")) return;

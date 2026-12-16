@@ -111,6 +111,9 @@ export async function fetchReviewData(
           ? 30
           : 90;
   const lookbackStart = subDays(periodStart, lookbackDays);
+  const periodSpanMs = Math.max(24 * 60 * 60 * 1000, periodEnd.getTime() - periodStart.getTime());
+  const prevPeriodStart = new Date(periodStart.getTime() - periodSpanMs);
+  const prevPeriodEnd = new Date(periodStart.getTime() - 1);
   const semesterWhere = currentSemesterWhere(
     userId,
     getTodayInTimezone(timezone, date)
@@ -124,6 +127,8 @@ export async function fetchReviewData(
     assessments,
     projects,
     classSchedules,
+    focusSessions,
+    prevFocusSessions,
   ] = await Promise.all([
     prisma.task.findMany({
       where: {
@@ -140,6 +145,7 @@ export async function fetchReviewData(
         priority: true,
         dueDate: true,
         completedAt: true,
+        estimatedDuration: true,
         course: { select: { name: true } },
         project: { select: { name: true } },
       },
@@ -215,6 +221,38 @@ export async function fetchReviewData(
       },
       orderBy: { startTime: "asc" },
     }),
+
+    prisma.focusSession
+      .findMany({
+        where: {
+          userId,
+          startedAt: { gte: periodStart, lte: periodEnd },
+          status: { in: ["completed", "cancelled"] },
+        },
+        select: {
+          targetType: true,
+          status: true,
+          title: true,
+          taskId: true,
+          focusRating: true,
+          durationSeconds: true,
+          startedAt: true,
+          course: { select: { name: true } },
+          task: { select: { title: true, estimatedDuration: true } },
+        },
+      })
+      .catch(() => []),
+
+    prisma.focusSession
+      .findMany({
+        where: {
+          userId,
+          startedAt: { gte: prevPeriodStart, lte: prevPeriodEnd },
+          status: "completed",
+        },
+        select: { durationSeconds: true },
+      })
+      .catch(() => []),
   ]);
 
   const userLocalTime = getUserLocalTime(timezone);
@@ -230,6 +268,77 @@ export async function fetchReviewData(
           location: c.location,
         }))
     : [];
+
+  // Focus & Deep Work aggregation
+  const completedFocus = focusSessions.filter((f) => f.status === "completed");
+  const cancelledFocus = focusSessions.filter((f) => f.status === "cancelled");
+  const totalFocusMinutes = Math.round(
+    completedFocus.reduce((acc, f) => acc + f.durationSeconds, 0) / 60
+  );
+  const previousPeriodMinutes = Math.round(
+    prevFocusSessions.reduce((acc, f) => acc + f.durationSeconds, 0) / 60
+  );
+  const byTargetType: Record<string, number> = {};
+  const targetTotals = new Map<
+    string,
+    { label: string; targetType: string; seconds: number }
+  >();
+  const windowSeconds: Record<string, number> = {
+    morning: 0,
+    afternoon: 0,
+    evening: 0,
+    night: 0,
+  };
+  const taskEstimateMap = new Map<
+    string,
+    { title: string; estimatedMin: number; seconds: number }
+  >();
+  let ratingSum = 0;
+  let ratingCount = 0;
+
+  for (const f of completedFocus) {
+    byTargetType[f.targetType] =
+      (byTargetType[f.targetType] ?? 0) + Math.round(f.durationSeconds / 60);
+    const label = f.course?.name || f.title;
+    const key = `${f.targetType}:${label}`;
+    const prevT = targetTotals.get(key) ?? {
+      label,
+      targetType: f.targetType,
+      seconds: 0,
+    };
+    prevT.seconds += f.durationSeconds;
+    targetTotals.set(key, prevT);
+
+    const hr = f.startedAt.getHours();
+    const win =
+      hr >= 5 && hr < 12
+        ? "morning"
+        : hr >= 12 && hr < 17
+          ? "afternoon"
+          : hr >= 17 && hr < 21
+            ? "evening"
+            : "night";
+    windowSeconds[win] += f.durationSeconds;
+
+    if (typeof f.focusRating === "number") {
+      ratingSum += f.focusRating;
+      ratingCount += 1;
+    }
+
+    if (f.taskId && f.task?.estimatedDuration) {
+      const prevTask = taskEstimateMap.get(f.taskId) ?? {
+        title: f.task.title,
+        estimatedMin: f.task.estimatedDuration,
+        seconds: 0,
+      };
+      prevTask.seconds += f.durationSeconds;
+      taskEstimateMap.set(f.taskId, prevTask);
+    }
+  }
+
+  const topWindowEntry = Object.entries(windowSeconds).sort(([, a], [, b]) => b - a)[0];
+  const peakWindow =
+    topWindowEntry && topWindowEntry[1] > 0 ? topWindowEntry[0] : null;
 
   return {
     tasks: tasks.map((t) => ({
@@ -273,6 +382,32 @@ export async function fetchReviewData(
       milestones: p.milestones,
     })),
     classes,
+    focus: {
+      totalMinutes: totalFocusMinutes,
+      previousPeriodMinutes,
+      sessionsCount: focusSessions.length,
+      completedCount: completedFocus.length,
+      cancelledCount: cancelledFocus.length,
+      avgRating:
+        ratingCount > 0 ? Math.round((ratingSum / ratingCount) * 10) / 10 : null,
+      byTargetType,
+      topTargets: Array.from(targetTotals.values())
+        .sort((a, b) => b.seconds - a.seconds)
+        .slice(0, 6)
+        .map((t) => ({
+          label: t.label,
+          targetType: t.targetType,
+          minutes: Math.round(t.seconds / 60),
+        })),
+      peakWindow,
+      estimateComparisons: Array.from(taskEstimateMap.values())
+        .slice(0, 5)
+        .map((t) => ({
+          title: t.title,
+          estimatedMin: t.estimatedMin,
+          actualMin: Math.round(t.seconds / 60),
+        })),
+    },
     periodStart,
     periodEnd,
   };
@@ -413,6 +548,45 @@ export function formatReviewDataSummary(
       const daysSinceUpdate = differenceInCalendarDays(now, p.updatedAt);
       lines.push(
         `${p.name} (${p.status}): ${total > 0 ? Math.round((done / total) * 100) : 0}% (${done}/${total} milestones, updated ${daysSinceUpdate}d ago)`
+      );
+    }
+  }
+
+  // ── Focus & Deep Work ──
+  lines.push(`\n== FOCUS & DEEP WORK ==`);
+  if (!data.focus || data.focus.sessionsCount === 0) {
+    lines.push("No focus/pomodoro/stopwatch sessions logged in this period.");
+  } else {
+    const f = data.focus;
+    const hours = Math.round((f.totalMinutes / 60) * 10) / 10;
+    const prevHours = Math.round((f.previousPeriodMinutes / 60) * 10) / 10;
+    const deltaStr =
+      f.previousPeriodMinutes > 0
+        ? ` (${f.totalMinutes >= f.previousPeriodMinutes ? "+" : ""}${Math.round(((f.totalMinutes - f.previousPeriodMinutes) / f.previousPeriodMinutes) * 100)}% vs prior period ${prevHours}h)`
+        : "";
+    lines.push(
+      `Total deep work: ${hours}h (${f.totalMinutes} min)${deltaStr} | Completed: ${f.completedCount}/${f.sessionsCount} sessions (cancelled: ${f.cancelledCount})`
+    );
+    if (f.avgRating !== null) {
+      lines.push(`Average focus quality rating: ${f.avgRating}/5`);
+    }
+    if (f.peakWindow) {
+      lines.push(`Peak productivity window: ${f.peakWindow}`);
+    }
+    const categoryParts = Object.entries(f.byTargetType)
+      .filter(([, mins]) => mins > 0)
+      .map(([cat, mins]) => `${cat}: ${mins}m`);
+    if (categoryParts.length > 0) {
+      lines.push(`By category: ${categoryParts.join(", ")}`);
+    }
+    if (f.topTargets.length > 0) {
+      lines.push(
+        `Top focus targets: ${f.topTargets.map((t) => `"${t.label}" (${t.targetType}, ${t.minutes}m)`).join(", ")}`
+      );
+    }
+    if (f.estimateComparisons.length > 0) {
+      lines.push(
+        `Estimate vs actual: ${f.estimateComparisons.map((e) => `"${e.title}" est ${e.estimatedMin}m vs actual ${e.actualMin}m`).join("; ")}`
       );
     }
   }

@@ -25,6 +25,23 @@ export function formatDateOnly(input: Date | string): string {
 }
 
 /**
+ * Adds a signed integer number of calendar days to a "YYYY-MM-DD" string.
+ */
+export function addDaysToDateStr(dateStr: string, days: number): string {
+  const [y, m, d] = dateStr.slice(0, 10).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days, 0, 0, 0, 0));
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Formats a browser-local Date into "YYYY-MM-DD" using local calendar fields.
+ */
+export function formatLocalDateKey(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/**
  * Parses a date-only string ("YYYY-MM-DD") into a Date at UTC midnight.
  * Guarantees zero local browser/server timezone skew when storing in Postgres @db.Date.
  */

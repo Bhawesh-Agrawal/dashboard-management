@@ -18,7 +18,12 @@ import {
   getNotificationPreferences,
   getWeatherLocationAction,
   getBriefScheduleSettingsAction,
+  getNotificationWeeklyStats,
 } from "@/features/notifications/lib/actions";
+import { getAiSettingsAction } from "@/features/assistant/lib/conversation-actions";
+import { getTicketAiConsentAction } from "@/features/tickets/lib/consent-actions";
+import { getGoogleCalendarAccountsAction } from "@/features/calendar/lib/google-actions";
+import { getWidgetTokenStatus } from "@/features/widget/lib/actions";
 import { LocationSettings } from "@/features/notifications/components/location-settings";
 import { BriefScheduleSettings } from "@/features/notifications/components/brief-schedule-settings";
 
@@ -60,6 +65,7 @@ export default async function SettingsPage() {
       "deadlines",
       "travel",
       "study",
+      "focus",
       "notes",
       "nudges",
       "quickActions",
@@ -71,14 +77,51 @@ export default async function SettingsPage() {
       "deadlines",
       "travel",
       "study",
+      "focus",
       "notes",
       "nudges",
       "quickActions",
     ],
   };
 
+  let aiInitialData: {
+    assistantEnabled: boolean;
+    assistantDsaAccess: boolean;
+    aiDailyTokenCap: number;
+    requestsToday: number;
+    tokensToday: number;
+    ticketAiEnabled: boolean;
+  } = {
+    assistantEnabled: true,
+    assistantDsaAccess: false,
+    aiDailyTokenCap: 200000,
+    requestsToday: 0,
+    tokensToday: 0,
+    ticketAiEnabled: false,
+  };
+  let googleAccounts: Awaited<
+    ReturnType<typeof getGoogleCalendarAccountsAction>
+  >["accounts"] = [];
+  let widgetTokenStatus: Awaited<ReturnType<typeof getWidgetTokenStatus>> = {
+    exists: false,
+    lastUsedAt: null,
+  };
+  let weeklyStats: Awaited<ReturnType<typeof getNotificationWeeklyStats>> = [];
+
   try {
-    [courses, notificationPreferences, dashboardLayout, userTimezone, weatherLocation, briefSchedule] = await Promise.all([
+    const [
+      coursesRes,
+      prefsRes,
+      layoutRes,
+      tzRes,
+      weatherRes,
+      briefRes,
+      aiSettingsRes,
+      ticketConsentRes,
+      gcalRes,
+      widgetRes,
+      statsRes,
+    ] = await Promise.all([
       getAllCourses().catch(() => []),
       getNotificationPreferences().catch(() => []),
       getDashboardLayout().catch(() => ({
@@ -90,7 +133,33 @@ export default async function SettingsPage() {
       getUserTimezone().catch(() => "Asia/Kathmandu"),
       getWeatherLocationAction().catch(() => ({ name: null, latitude: null, longitude: null })),
       getBriefScheduleSettingsAction().catch(() => briefSchedule),
+      getAiSettingsAction().catch(() => null),
+      getTicketAiConsentAction().catch(() => ({ ticketAiConsentAt: null, ticketAiEnabled: false })),
+      getGoogleCalendarAccountsAction().catch(() => ({ accounts: [] })),
+      getWidgetTokenStatus().catch(() => ({ exists: false, lastUsedAt: null })),
+      getNotificationWeeklyStats().catch(() => []),
     ]);
+    courses = coursesRes;
+    notificationPreferences = prefsRes;
+    dashboardLayout = layoutRes;
+    userTimezone = tzRes;
+    weatherLocation = weatherRes;
+    briefSchedule = briefRes;
+    if (aiSettingsRes) {
+      aiInitialData = {
+        assistantEnabled: aiSettingsRes.prefs.assistantEnabled,
+        assistantDsaAccess: aiSettingsRes.prefs.assistantDsaAccess,
+        aiDailyTokenCap: aiSettingsRes.prefs.aiDailyTokenCap,
+        requestsToday: aiSettingsRes.usage.requestsToday,
+        tokensToday: aiSettingsRes.usage.tokensToday,
+        ticketAiEnabled: ticketConsentRes.ticketAiEnabled,
+      };
+    } else {
+      aiInitialData.ticketAiEnabled = ticketConsentRes.ticketAiEnabled;
+    }
+    googleAccounts = gcalRes.accounts;
+    widgetTokenStatus = widgetRes;
+    weeklyStats = statsRes;
   } catch {
     // All fallbacks are already set above
   }
@@ -131,9 +200,9 @@ export default async function SettingsPage() {
         <section className="border-t border-border pt-10">
           <h2 className="page-heading text-lg mb-6">Integrations</h2>
           <div className="space-y-6">
-            <AIProviderSettings />
-            <GoogleCalendarSettings />
-            <WidgetAccessSettings />
+            <AIProviderSettings initialData={aiInitialData} />
+            <GoogleCalendarSettings initialAccounts={googleAccounts} />
+            <WidgetAccessSettings initialStatus={widgetTokenStatus} />
           </div>
         </section>
 
@@ -152,7 +221,7 @@ export default async function SettingsPage() {
               initialLat={weatherLocation.latitude}
               initialLon={weatherLocation.longitude}
             />
-            <NotificationWeeklyStats />
+            <NotificationWeeklyStats initialStats={weeklyStats} />
           </div>
         </section>
 

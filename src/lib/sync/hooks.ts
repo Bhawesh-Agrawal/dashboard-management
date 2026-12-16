@@ -1,7 +1,16 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { db, type SyncTask, type SyncCourse, type SyncNote, type SyncRoutine, type SyncEvent } from "./db";
+import {
+  db,
+  enqueueOutboxMutation,
+  type SyncTask,
+  type SyncCourse,
+  type SyncNote,
+  type SyncRoutine,
+  type SyncEvent,
+} from "./db";
+import { syncManager } from "./sync-manager";
 import { useCallback } from "react";
 
 // ─── Read hooks (live queries from Dexie) ──────────────────
@@ -189,6 +198,26 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+function hasOutboxSupport(): boolean {
+  return "outbox" in db && typeof db.outbox?.where === "function";
+}
+
+async function queueMutationOrLegacyWrite(
+  table: string,
+  op: "upsert" | "delete",
+  recordId: string,
+  payload: Record<string, unknown>,
+  legacyFallback: () => void
+): Promise<void> {
+  if (hasOutboxSupport()) {
+    await enqueueOutboxMutation({ table, op, recordId, payload });
+    void syncManager.refreshDirtyCount();
+    syncManager.scheduleOutboxFlush();
+    return;
+  }
+  legacyFallback();
+}
+
 export interface CreateTaskInput {
   id?: string;
   title: string;
@@ -245,20 +274,27 @@ export async function createTask(data: CreateTaskInput): Promise<string> {
 
   await db.tasks.put(task);
 
-  // Background API sync
-  if (typeof fetch !== "undefined") {
-    fetch("/api/sync/write", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ table: "tasks", action: "upsert", data: task }),
-    })
-      .then((r) => r.json())
-      .then((serverTask) => {
-        db.tasks.update(id, { dirty: 0, updatedAt: serverTask.updatedAt });
-      })
-      .catch(() => {}); // Will retry via pushDirtyRows
-  }
+  await queueMutationOrLegacyWrite(
+    "tasks",
+    "upsert",
+    id,
+    task as unknown as Record<string, unknown>,
+    () => {
+      if (typeof fetch !== "undefined") {
+        fetch("/api/sync/write", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ table: "tasks", action: "upsert", data: task }),
+        })
+          .then((r) => r.json())
+          .then((serverTask) => {
+            db.tasks.update(id, { dirty: 0, updatedAt: serverTask.updatedAt });
+          })
+          .catch(() => {}); // Will retry via pushDirtyRows
+      }
+    }
+  );
 
   return id;
 }
@@ -277,20 +313,27 @@ export async function updateTask(
   const updatedAt = nowIso();
   await db.tasks.update(id, { ...data, updatedAt, dirty: 1 });
 
-  // Background API sync
-  if (typeof fetch !== "undefined") {
-    fetch("/api/sync/write", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ table: "tasks", action: "upsert", data: { id, ...data, updatedAt } }),
-    })
-      .then((r) => r.json())
-      .then((serverTask) => {
-        db.tasks.update(id, { dirty: 0, updatedAt: serverTask.updatedAt });
-      })
-      .catch(() => {});
-  }
+  await queueMutationOrLegacyWrite(
+    "tasks",
+    "upsert",
+    id,
+    { id, ...data, updatedAt } as Record<string, unknown>,
+    () => {
+      if (typeof fetch !== "undefined") {
+        fetch("/api/sync/write", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ table: "tasks", action: "upsert", data: { id, ...data, updatedAt } }),
+        })
+          .then((r) => r.json())
+          .then((serverTask) => {
+            db.tasks.update(id, { dirty: 0, updatedAt: serverTask.updatedAt });
+          })
+          .catch(() => {});
+      }
+    }
+  );
 }
 
 export function useUpdateTask() {
@@ -305,19 +348,26 @@ export async function deleteTask(id: string): Promise<void> {
   // Soft-delete locally
   await db.tasks.update(id, { _deleted: 1, dirty: 1, updatedAt: nowIso() });
 
-  // Background API sync
-  if (typeof fetch !== "undefined") {
-    fetch("/api/sync/write", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ table: "tasks", action: "delete", data: { id } }),
-    })
-      .then(() => {
-        db.tasks.delete(id); // Hard delete after successful API call
-      })
-      .catch(() => {}); // Will retry via pushDirtyRows
-  }
+  await queueMutationOrLegacyWrite(
+    "tasks",
+    "delete",
+    id,
+    { id },
+    () => {
+      if (typeof fetch !== "undefined") {
+        fetch("/api/sync/write", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ table: "tasks", action: "delete", data: { id } }),
+        })
+          .then(() => {
+            db.tasks.delete(id); // Hard delete after successful API call
+          })
+          .catch(() => {}); // Will retry via pushDirtyRows
+      }
+    }
+  );
 }
 
 export function useDeleteTask() {
@@ -467,19 +517,27 @@ export async function createNote(data: CreateNoteInput): Promise<string> {
 
   await db.notes.put(note);
 
-  if (typeof fetch !== "undefined") {
-    fetch("/api/sync/write", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ table: "notes", action: "upsert", data: note }),
-    })
-      .then((r) => r.json())
-      .then((serverNote) => {
-        db.notes.update(id, { dirty: 0, updatedAt: serverNote.updatedAt });
-      })
-      .catch(() => {});
-  }
+  await queueMutationOrLegacyWrite(
+    "notes",
+    "upsert",
+    id,
+    note as unknown as Record<string, unknown>,
+    () => {
+      if (typeof fetch !== "undefined") {
+        fetch("/api/sync/write", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ table: "notes", action: "upsert", data: note }),
+        })
+          .then((r) => r.json())
+          .then((serverNote) => {
+            db.notes.update(id, { dirty: 0, updatedAt: serverNote.updatedAt });
+          })
+          .catch(() => {});
+      }
+    }
+  );
 
   return id;
 }
@@ -495,19 +553,27 @@ export async function updateNote(
   const updatedAt = nowIso();
   await db.notes.update(id, { ...data, updatedAt, dirty: 1 });
 
-  if (typeof fetch !== "undefined") {
-    fetch("/api/sync/write", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ table: "notes", action: "upsert", data: { id, ...data, updatedAt } }),
-    })
-      .then((r) => r.json())
-      .then((serverNote) => {
-        db.notes.update(id, { dirty: 0, updatedAt: serverNote.updatedAt });
-      })
-      .catch(() => {});
-  }
+  await queueMutationOrLegacyWrite(
+    "notes",
+    "upsert",
+    id,
+    { id, ...data, updatedAt } as Record<string, unknown>,
+    () => {
+      if (typeof fetch !== "undefined") {
+        fetch("/api/sync/write", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ table: "notes", action: "upsert", data: { id, ...data, updatedAt } }),
+        })
+          .then((r) => r.json())
+          .then((serverNote) => {
+            db.notes.update(id, { dirty: 0, updatedAt: serverNote.updatedAt });
+          })
+          .catch(() => {});
+      }
+    }
+  );
 }
 
 export function useUpdateNote() {
@@ -521,18 +587,26 @@ export function useUpdateNote() {
 export async function deleteNote(id: string): Promise<void> {
   await db.notes.update(id, { _deleted: 1, dirty: 1, updatedAt: nowIso() });
 
-  if (typeof fetch !== "undefined") {
-    fetch("/api/sync/write", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ table: "notes", action: "delete", data: { id } }),
-    })
-      .then(() => {
-        db.notes.delete(id);
-      })
-      .catch(() => {});
-  }
+  await queueMutationOrLegacyWrite(
+    "notes",
+    "delete",
+    id,
+    { id },
+    () => {
+      if (typeof fetch !== "undefined") {
+        fetch("/api/sync/write", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ table: "notes", action: "delete", data: { id } }),
+        })
+          .then(() => {
+            db.notes.delete(id);
+          })
+          .catch(() => {});
+      }
+    }
+  );
 }
 
 export function useDeleteNote() {
@@ -758,65 +832,214 @@ export function useDeleteEvent() {
 
 // ─── Routine write hooks ────────────────────────────────────
 
-export function useCreateRoutine() {
-  return useCallback(async (data: {
-    name: string;
-    timeOfDay: string;
-    specificTime?: string;
-    activeDays?: string[];
-  }) => {
-    const id = generateId();
-    const updatedAt = nowIso();
+export async function createRoutineOffline(data: {
+  name: string;
+  timeOfDay: string;
+  specificTime?: string;
+  activeDays?: string[];
+  streakGoal?: number | null;
+}): Promise<string> {
+  const id = generateId();
+  const updatedAt = nowIso();
 
-    const routine: SyncRoutine = {
-      id,
-      userId: null,
-      name: data.name,
-      timeOfDay: data.timeOfDay,
-      specificTime: data.specificTime ?? null,
-      streakGoal: null,
-      activeDays: data.activeDays ?? [],
-      category: null,
-      flowTrigger: null,
-      createdAt: updatedAt,
-      updatedAt,
-      dirty: 1,
-      _deleted: 0,
-    };
+  const routine: SyncRoutine = {
+    id,
+    userId: null,
+    name: data.name,
+    timeOfDay: data.timeOfDay,
+    specificTime: data.specificTime ?? null,
+    streakGoal: data.streakGoal ?? null,
+    activeDays: data.activeDays ?? [],
+    category: null,
+    flowTrigger: null,
+    createdAt: updatedAt,
+    updatedAt,
+    dirty: 1,
+    _deleted: 0,
+  };
 
-    await db.routines.put(routine);
+  await db.routines.put(routine);
 
-    fetch("/api/sync/write", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ table: "routines", action: "upsert", data: routine }),
-    })
-      .then((r) => r.json())
-      .then((serverRoutine) => {
-        db.routines.update(id, { dirty: 0, updatedAt: serverRoutine.updatedAt });
+  await queueMutationOrLegacyWrite(
+    "routines",
+    "upsert",
+    id,
+    routine as unknown as Record<string, unknown>,
+    () => {
+      fetch("/api/sync/write", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ table: "routines", action: "upsert", data: routine }),
       })
-      .catch(() => {});
+        .then((r) => r.json())
+        .then((serverRoutine) => {
+          db.routines.update(id, { dirty: 0, updatedAt: serverRoutine.updatedAt });
+        })
+        .catch(() => {});
+    }
+  );
 
-    return id;
-  }, []);
+  return id;
+}
+
+export function useCreateRoutine() {
+  return useCallback(
+    (data: {
+      name: string;
+      timeOfDay: string;
+      specificTime?: string;
+      activeDays?: string[];
+      streakGoal?: number | null;
+    }) => createRoutineOffline(data),
+    []
+  );
+}
+
+export async function updateRoutineOffline(
+  id: string,
+  data: Partial<Omit<SyncRoutine, "id" | "createdAt" | "dirty" | "_deleted">>
+): Promise<void> {
+  const existing = await db.routines.get(id);
+  const updatedAt = nowIso();
+  if (existing) {
+    await db.routines.update(id, { ...data, updatedAt, dirty: 1 });
+  }
+  const merged = existing
+    ? { ...existing, ...data, updatedAt }
+    : { id, ...data, updatedAt };
+
+  await queueMutationOrLegacyWrite(
+    "routines",
+    "upsert",
+    id,
+    merged as Record<string, unknown>,
+    () => {
+      fetch("/api/sync/write", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ table: "routines", action: "upsert", data: merged }),
+      })
+        .then((r) => r.json())
+        .then((serverRoutine) => {
+          db.routines.update(id, { dirty: 0, updatedAt: serverRoutine.updatedAt });
+        })
+        .catch(() => {});
+    }
+  );
+}
+
+export function useUpdateRoutine() {
+  return useCallback(
+    (
+      id: string,
+      data: Partial<Omit<SyncRoutine, "id" | "createdAt" | "dirty" | "_deleted">>
+    ) => updateRoutineOffline(id, data),
+    []
+  );
+}
+
+export async function deleteRoutineOffline(id: string): Promise<void> {
+  await db.routines.update(id, { _deleted: 1, dirty: 1, updatedAt: nowIso() });
+
+  await queueMutationOrLegacyWrite(
+    "routines",
+    "delete",
+    id,
+    { id },
+    () => {
+      fetch("/api/sync/write", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ table: "routines", action: "delete", data: { id } }),
+      })
+        .then(() => {
+          db.routines.delete(id);
+        })
+        .catch(() => {});
+    }
+  );
 }
 
 export function useDeleteRoutine() {
-  return useCallback(async (id: string) => {
-    await db.routines.update(id, { _deleted: 1, dirty: 1, updatedAt: nowIso() });
+  return useCallback((id: string) => deleteRoutineOffline(id), []);
+}
 
-    fetch("/api/sync/write", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ table: "routines", action: "delete", data: { id } }),
-    })
-      .then(() => {
-        db.routines.delete(id);
-      })
-      .catch(() => {});
-  }, []);
+export async function toggleRoutineCompletionOffline(input: {
+  routineId: string;
+  dateStr: string;
+  completed: boolean;
+}): Promise<void> {
+  const completionId = `${input.routineId}_${input.dateStr}`;
+  const completedAt = nowIso();
+
+  if (input.completed) {
+    await db.routineCompletions.put({
+      id: completionId,
+      routineId: input.routineId,
+      date: input.dateStr,
+      completedAt,
+    });
+    await queueMutationOrLegacyWrite(
+      "routineCompletions",
+      "upsert",
+      completionId,
+      { routineId: input.routineId, date: input.dateStr, completedAt },
+      () => {}
+    );
+  } else {
+    await db.routineCompletions
+      .where("routineId")
+      .equals(input.routineId)
+      .and((c) => c.date === input.dateStr)
+      .delete();
+    await queueMutationOrLegacyWrite(
+      "routineCompletions",
+      "delete",
+      completionId,
+      { routineId: input.routineId, date: input.dateStr },
+      () => {}
+    );
+  }
+}
+
+export async function markAttendanceBatchOffline(
+  items: Array<{
+    courseId: string;
+    classScheduleId: string | null;
+    date: string;
+    status: "present" | "absent" | "cancelled" | "unmarked";
+  }>
+): Promise<void> {
+  for (const item of items) {
+    const recordId = item.classScheduleId
+      ? `${item.classScheduleId}_${item.date}`
+      : `${item.courseId}_${item.date}`;
+    const dbStatus = item.status === "unmarked" ? "not_marked" : item.status;
+    await db.attendance.put({
+      id: recordId,
+      courseId: item.courseId,
+      date: item.date,
+      status: dbStatus,
+      dirty: 1,
+      _deleted: 0,
+    });
+    await enqueueOutboxMutation({
+      table: "attendance",
+      op: "upsert",
+      recordId,
+      payload: {
+        courseId: item.courseId,
+        classScheduleId: item.classScheduleId,
+        date: item.date,
+        status: dbStatus,
+      },
+    });
+  }
+  void syncManager.refreshDirtyCount();
+  syncManager.scheduleOutboxFlush();
 }
 
 // ─── Sort helpers ───────────────────────────────────────────

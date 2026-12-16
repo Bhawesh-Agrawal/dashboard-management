@@ -12,6 +12,8 @@ import {
 } from "./backup-schema";
 import { getUserTimezone } from "@/lib/timezone-server";
 import { dsaDateStr, dsaParseDate, dsaToday } from "./time";
+import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
+import type { Prisma } from "@prisma/client";
 import type { DsaPhase } from "./schemas";
 
 function revalidateAllDsaPaths() {
@@ -317,99 +319,138 @@ export async function restoreDsaBackup(
       return;
     }
 
-    // Merge mode: upsert by ID (never deletes), strictly scoped to userId
+    // Merge mode: pre-fetch existing rows in parallel (5 queries total) and batch writes
+    const [existingTopics, existingSessions, existingProblems, existingAttempts, existingContests] =
+      await Promise.all([
+        typeof tx.dsaTopic?.findMany === "function"
+          ? tx.dsaTopic.findMany({ where: { userId }, select: { id: true, name: true } })
+          : prisma.dsaTopic.findMany({ where: { userId }, select: { id: true, name: true } }),
+        typeof tx.dsaSession?.findMany === "function"
+          ? tx.dsaSession.findMany({ where: { userId }, select: { id: true, date: true } })
+          : prisma.dsaSession.findMany({ where: { userId }, select: { id: true, date: true } }),
+        typeof tx.dsaProblem?.findMany === "function"
+          ? tx.dsaProblem.findMany({ where: { userId }, select: { id: true, importKey: true } })
+          : prisma.dsaProblem.findMany({ where: { userId }, select: { id: true, importKey: true } }),
+        typeof tx.dsaAttempt?.findMany === "function"
+          ? tx.dsaAttempt.findMany({ where: { userId }, select: { id: true } })
+          : prisma.dsaAttempt.findMany({ where: { userId }, select: { id: true } }),
+        typeof tx.dsaContest?.findMany === "function"
+          ? tx.dsaContest.findMany({ where: { userId }, select: { id: true } })
+          : prisma.dsaContest.findMany({ where: { userId }, select: { id: true } }),
+      ]);
+
+    const topicIdSet = new Set(existingTopics.map((t) => t.id));
+    const topicByName = new Map(existingTopics.map((t) => [t.name, t.id]));
     const topicIdMap = new Map<string, string>();
+    const topicsToCreate: Prisma.DsaTopicCreateManyInput[] = [];
+    const topicUpdates: Array<() => Promise<unknown>> = [];
+
     for (const t of data.topics) {
-      const existingById = await tx.dsaTopic.findFirst({
-        where: { id: t.id, userId },
-      });
-      if (existingById) {
-        await tx.dsaTopic.update({
-          where: { id: existingById.id },
-          data: { name: t.name, order: t.order, status: t.status },
-        });
-        topicIdMap.set(t.id, existingById.id);
+      if (topicIdSet.has(t.id)) {
+        topicIdMap.set(t.id, t.id);
+        topicUpdates.push(() =>
+          tx.dsaTopic.update({
+            where: { id: t.id },
+            data: { name: t.name, order: t.order, status: t.status },
+          })
+        );
       } else {
-        const existingByName = await tx.dsaTopic.findUnique({
-          where: { userId_name: { userId, name: t.name } },
-        });
-        if (existingByName) {
-          await tx.dsaTopic.update({
-            where: { id: existingByName.id },
-            data: { order: t.order, status: t.status },
-          });
-          topicIdMap.set(t.id, existingByName.id);
+        const matchedId = topicByName.get(t.name);
+        if (matchedId) {
+          topicIdMap.set(t.id, matchedId);
+          topicUpdates.push(() =>
+            tx.dsaTopic.update({
+              where: { id: matchedId },
+              data: { order: t.order, status: t.status },
+            })
+          );
         } else {
-          const created = await tx.dsaTopic.create({
-            data: {
-              id: t.id,
-              userId,
-              name: t.name,
-              order: t.order,
-              status: t.status,
-            },
+          topicIdMap.set(t.id, t.id);
+          topicsToCreate.push({
+            id: t.id,
+            userId,
+            name: t.name,
+            order: t.order,
+            status: t.status,
           });
-          topicIdMap.set(t.id, created.id);
         }
       }
     }
+    if (topicsToCreate.length > 0) {
+      await tx.dsaTopic.createMany({ data: topicsToCreate, skipDuplicates: true });
+    }
+    if (topicUpdates.length > 0) {
+      await Promise.all(topicUpdates.map((fn) => fn()));
+    }
 
+    const sessionIdSet = new Set(existingSessions.map((s) => s.id));
+    const sessionByDate = new Map(
+      existingSessions.map((s) => [s.date.toISOString(), s.id])
+    );
     const sessionIdMap = new Map<string, string>();
+    const sessionsToCreate: Prisma.DsaSessionCreateManyInput[] = [];
+    const sessionUpdates: Array<() => Promise<unknown>> = [];
+
     for (const s of data.sessions) {
       const dateObj = dsaParseDate(s.date);
-      const existingById = await tx.dsaSession.findFirst({
-        where: { id: s.id, userId },
-      });
-      if (existingById) {
-        await tx.dsaSession.update({
-          where: { id: existingById.id },
-          data: {
-            date: dateObj,
-            durationMin: s.durationMin,
-            observations: s.observations,
-            nextSessionAvailabilityMin: s.nextSessionAvailabilityMin,
-            nextSessionNote: s.nextSessionNote,
-          },
-        });
-        sessionIdMap.set(s.id, existingById.id);
-      } else {
-        const existingByDate = await tx.dsaSession.findUnique({
-          where: { userId_date: { userId, date: dateObj } },
-        });
-        if (existingByDate) {
-          await tx.dsaSession.update({
-            where: { id: existingByDate.id },
+      if (sessionIdSet.has(s.id)) {
+        sessionIdMap.set(s.id, s.id);
+        sessionUpdates.push(() =>
+          tx.dsaSession.update({
+            where: { id: s.id },
             data: {
-              durationMin: s.durationMin,
-              observations: s.observations,
-              nextSessionAvailabilityMin: s.nextSessionAvailabilityMin,
-              nextSessionNote: s.nextSessionNote,
-            },
-          });
-          sessionIdMap.set(s.id, existingByDate.id);
-        } else {
-          const created = await tx.dsaSession.create({
-            data: {
-              id: s.id,
-              userId,
               date: dateObj,
               durationMin: s.durationMin,
               observations: s.observations,
               nextSessionAvailabilityMin: s.nextSessionAvailabilityMin,
               nextSessionNote: s.nextSessionNote,
             },
+          })
+        );
+      } else {
+        const matchedId = sessionByDate.get(dateObj.toISOString());
+        if (matchedId) {
+          sessionIdMap.set(s.id, matchedId);
+          sessionUpdates.push(() =>
+            tx.dsaSession.update({
+              where: { id: matchedId },
+              data: {
+                durationMin: s.durationMin,
+                observations: s.observations,
+                nextSessionAvailabilityMin: s.nextSessionAvailabilityMin,
+                nextSessionNote: s.nextSessionNote,
+              },
+            })
+          );
+        } else {
+          sessionIdMap.set(s.id, s.id);
+          sessionsToCreate.push({
+            id: s.id,
+            userId,
+            date: dateObj,
+            durationMin: s.durationMin,
+            observations: s.observations,
+            nextSessionAvailabilityMin: s.nextSessionAvailabilityMin,
+            nextSessionNote: s.nextSessionNote,
           });
-          sessionIdMap.set(s.id, created.id);
         }
       }
     }
+    if (sessionsToCreate.length > 0) {
+      await tx.dsaSession.createMany({ data: sessionsToCreate, skipDuplicates: true });
+    }
+    if (sessionUpdates.length > 0) {
+      await Promise.all(sessionUpdates.map((fn) => fn()));
+    }
 
+    const problemIdSet = new Set(existingProblems.map((p) => p.id));
+    const problemByKey = new Map(existingProblems.map((p) => [p.importKey, p.id]));
     const problemIdMap = new Map<string, string>();
+    const problemsToCreate: Prisma.DsaProblemCreateManyInput[] = [];
+    const problemUpdates: Array<() => Promise<unknown>> = [];
+
     for (const p of data.problems) {
       const resolvedTopicId = topicIdMap.get(p.topicId) ?? p.topicId;
-      const existingById = await tx.dsaProblem.findFirst({
-        where: { id: p.id, userId },
-      });
       const problemFields = {
         topicId: resolvedTopicId,
         subtopic: p.subtopic,
@@ -431,43 +472,40 @@ export async function restoreDsaBackup(
           ? dsaParseDate(p.manualNextRevisionDate)
           : null,
       };
-      if (existingById) {
-        await tx.dsaProblem.update({
-          where: { id: existingById.id },
-          data: problemFields,
-        });
-        problemIdMap.set(p.id, existingById.id);
-      } else {
-        const existingByKey = await tx.dsaProblem.findUnique({
-          where: { userId_importKey: { userId, importKey: p.importKey } },
-        });
-        if (existingByKey) {
-          await tx.dsaProblem.update({
-            where: { id: existingByKey.id },
+      const matchedId = problemIdSet.has(p.id) ? p.id : problemByKey.get(p.importKey);
+      if (matchedId) {
+        problemIdMap.set(p.id, matchedId);
+        problemUpdates.push(() =>
+          tx.dsaProblem.update({
+            where: { id: matchedId },
             data: problemFields,
-          });
-          problemIdMap.set(p.id, existingByKey.id);
-        } else {
-          const created = await tx.dsaProblem.create({
-            data: {
-              id: p.id,
-              userId,
-              ...problemFields,
-            },
-          });
-          problemIdMap.set(p.id, created.id);
-        }
+          })
+        );
+      } else {
+        problemIdMap.set(p.id, p.id);
+        problemsToCreate.push({
+          id: p.id,
+          userId,
+          ...problemFields,
+        });
       }
     }
+    if (problemsToCreate.length > 0) {
+      await tx.dsaProblem.createMany({ data: problemsToCreate, skipDuplicates: true });
+    }
+    if (problemUpdates.length > 0) {
+      await Promise.all(problemUpdates.map((fn) => fn()));
+    }
+
+    const attemptIdSet = new Set(existingAttempts.map((a) => a.id));
+    const attemptsToCreate: Prisma.DsaAttemptCreateManyInput[] = [];
+    const attemptUpdates: Array<() => Promise<unknown>> = [];
 
     for (const a of data.attempts) {
       const resolvedProblemId = problemIdMap.get(a.problemId) ?? a.problemId;
       const resolvedSessionId = a.sessionId
         ? sessionIdMap.get(a.sessionId) ?? a.sessionId
         : null;
-      const existingById = await tx.dsaAttempt.findFirst({
-        where: { id: a.id, userId },
-      });
       const attemptFields = {
         problemId: resolvedProblemId,
         attemptedAt: new Date(a.attemptedAt),
@@ -487,26 +525,33 @@ export async function restoreDsaBackup(
         sessionId: resolvedSessionId,
         clientRequestId: a.clientRequestId,
       };
-      if (existingById) {
-        await tx.dsaAttempt.update({
-          where: { id: existingById.id },
-          data: attemptFields,
-        });
+      if (attemptIdSet.has(a.id)) {
+        attemptUpdates.push(() =>
+          tx.dsaAttempt.update({
+            where: { id: a.id },
+            data: attemptFields,
+          })
+        );
       } else {
-        await tx.dsaAttempt.create({
-          data: {
-            id: a.id,
-            userId,
-            ...attemptFields,
-          },
+        attemptsToCreate.push({
+          id: a.id,
+          userId,
+          ...attemptFields,
         });
       }
     }
+    if (attemptsToCreate.length > 0) {
+      await tx.dsaAttempt.createMany({ data: attemptsToCreate, skipDuplicates: true });
+    }
+    if (attemptUpdates.length > 0) {
+      await Promise.all(attemptUpdates.map((fn) => fn()));
+    }
+
+    const contestIdSet = new Set(existingContests.map((c) => c.id));
+    const contestsToCreate: Prisma.DsaContestCreateManyInput[] = [];
+    const contestUpdates: Array<() => Promise<unknown>> = [];
 
     for (const c of data.contests) {
-      const existingById = await tx.dsaContest.findFirst({
-        where: { id: c.id, userId },
-      });
       const contestFields = {
         platform: c.platform,
         name: c.name,
@@ -517,20 +562,26 @@ export async function restoreDsaBackup(
         upsolveProblems: c.upsolveProblems,
         conceptsMissed: c.conceptsMissed,
       };
-      if (existingById) {
-        await tx.dsaContest.update({
-          where: { id: existingById.id },
-          data: contestFields,
-        });
+      if (contestIdSet.has(c.id)) {
+        contestUpdates.push(() =>
+          tx.dsaContest.update({
+            where: { id: c.id },
+            data: contestFields,
+          })
+        );
       } else {
-        await tx.dsaContest.create({
-          data: {
-            id: c.id,
-            userId,
-            ...contestFields,
-          },
+        contestsToCreate.push({
+          id: c.id,
+          userId,
+          ...contestFields,
         });
       }
+    }
+    if (contestsToCreate.length > 0) {
+      await tx.dsaContest.createMany({ data: contestsToCreate, skipDuplicates: true });
+    }
+    if (contestUpdates.length > 0) {
+      await Promise.all(contestUpdates.map((fn) => fn()));
     }
 
     if (data.settings) {
@@ -562,6 +613,7 @@ export async function restoreDsaBackup(
     { maxWait: 10_000, timeout: 60_000 }
   );
 
+  invalidateActivityStreakCache(userId);
   revalidateAllDsaPaths();
 
   return {

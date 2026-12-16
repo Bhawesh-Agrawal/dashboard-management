@@ -16,6 +16,7 @@ import {
 import { recomputeProblemState } from "./revision";
 import { getUserTimezone } from "@/lib/timezone-server";
 import { dsaParseDate, dsaToday } from "./time";
+import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
 
 const DeleteAttemptSchema = z.object({
   attemptId: z.string().uuid(),
@@ -164,6 +165,7 @@ export async function createDsaAttempt(
     { maxWait: 5_000, timeout: 15_000 }
   );
 
+  invalidateActivityStreakCache(userId);
   revalidateDsaAttemptPaths(problem.id);
   return { ok: true, ...result };
 }
@@ -251,6 +253,7 @@ export async function updateDsaAttempt(
     { maxWait: 5_000, timeout: 15_000 }
   );
 
+  invalidateActivityStreakCache(userId);
   revalidateDsaAttemptPaths(existing.problemId);
   return { ok: true, attempt: updated };
 }
@@ -297,6 +300,7 @@ export async function deleteDsaAttempt(
     { maxWait: 5_000, timeout: 15_000 }
   );
 
+  invalidateActivityStreakCache(userId);
   revalidateDsaAttemptPaths(existing.problemId);
   return { ok: true };
 }

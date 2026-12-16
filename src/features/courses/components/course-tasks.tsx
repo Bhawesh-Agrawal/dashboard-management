@@ -5,6 +5,7 @@ import { createTask } from "@/features/tasks/lib/actions";
 import type { Task } from "@prisma/client";
 import { toggleTaskDone } from "@/features/tasks/lib/actions";
 import { TaskForm, type TaskFormData } from "@/features/tasks/components/TaskForm";
+import { StartFocusTrigger } from "@/features/focus/components/start-focus-trigger";
 import { Check } from "lucide-react";
 
 export function CourseTasksSection({
@@ -119,6 +120,15 @@ function CourseTaskList({ tasks }: { tasks: Task[] }) {
               </span>
             )}
           </div>
+          {task.status === "open" && (
+            <StartFocusTrigger
+              targetType="task"
+              targetId={task.id}
+              label={task.title}
+              courseId={task.courseId ?? undefined}
+              title="Focus on this task"
+            />
+          )}
         </div>
       ))}
     </div>

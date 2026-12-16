@@ -69,17 +69,38 @@ export async function detectTripConflicts(
 
   const conflicts: TripConflict[] = [];
 
-  // 1. Overlapping calendar events
-  const events = await prisma.event.findMany({
-    where: {
-      userId,
-      NOT: { isTravel: true },
-      dateTime: { lte: rangeEnd },
-      OR: [{ endTime: { gte: rangeStart } }, { endTime: null }],
-    },
-    select: { id: true, title: true, dateTime: true, endTime: true },
-    take: 25,
-  });
+  // Run overlapping events, academic calendar entries, and courses queries in parallel
+  const [events, academicEntries, courses] = await Promise.all([
+    prisma.event.findMany({
+      where: {
+        userId,
+        NOT: { isTravel: true },
+        dateTime: { lte: rangeEnd },
+        OR: [{ endTime: { gte: rangeStart } }, { endTime: null }],
+      },
+      select: { id: true, title: true, dateTime: true, endTime: true },
+      take: 25,
+    }),
+    getAcademicEntriesForRange(userId, startStr, endStr),
+    prisma.course.findMany({
+      where: {
+        semester: {
+          userId,
+          startDate: { lte: rangeEnd },
+          endDate: { gte: rangeStart },
+        },
+      },
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        semesterId: true,
+        semester: { select: { startDate: true, endDate: true } },
+        classSchedules: true,
+        attendanceRecords: true,
+      },
+    }),
+  ]);
 
   for (const ev of events) {
     const evStart = ev.dateTime.getTime();
@@ -94,8 +115,6 @@ export async function detectTripConflicts(
     }
   }
 
-  // 2. Academic calendar entries (especially exam periods)
-  const academicEntries = await getAcademicEntriesForRange(userId, startStr, endStr);
   for (const entry of academicEntries) {
     if (entry.kind === "exam_period") {
       conflicts.push({
@@ -106,26 +125,6 @@ export async function detectTripConflicts(
       });
     }
   }
-
-  // 3. Class occurrences & attendance impact
-  const courses = await prisma.course.findMany({
-    where: {
-      semester: {
-        userId,
-        startDate: { lte: rangeEnd },
-        endDate: { gte: rangeStart },
-      },
-    },
-    select: {
-      id: true,
-      name: true,
-      code: true,
-      semesterId: true,
-      semester: { select: { startDate: true, endDate: true } },
-      classSchedules: true,
-      attendanceRecords: true,
-    },
-  });
 
   const scheduleIds = courses.flatMap((c) => c.classSchedules.map((s) => s.id));
   const exceptions =

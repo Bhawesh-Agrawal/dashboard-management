@@ -24,6 +24,7 @@ describe("UI palette guard", () => {
     const roots = [
       path.resolve(process.cwd(), "src/features/attendance"),
       path.resolve(process.cwd(), "src/features/dsa"),
+      path.resolve(process.cwd(), "src/features/focus"),
       path.resolve(process.cwd(), "src/features/briefs"),
       path.resolve(process.cwd(), "src/features/notifications/components"),
       path.resolve(process.cwd(), "src/features/calendar/components"),

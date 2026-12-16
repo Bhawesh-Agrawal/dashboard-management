@@ -90,6 +90,19 @@ export function buildCompactFacts(payload: BriefPayloadV2) {
           attemptsLast7Days: payload.study.attemptsLast7Days,
         }
       : null,
+    focus: payload.focus
+      ? {
+          todayMinutes: payload.focus.todayMinutes,
+          todaySessions: payload.focus.todaySessions,
+          goalMinutes: payload.focus.goalMinutes,
+          goalPercent: payload.focus.goalPercent,
+          streakDays: payload.focus.streakDays,
+          topTargets: payload.focus.topTargets.slice(0, 3).map((t) => ({
+            label: truncateTitle(t.label),
+            minutes: t.minutes,
+          })),
+        }
+      : null,
     notesCount: payload.notes?.length ?? 0,
   };
 }

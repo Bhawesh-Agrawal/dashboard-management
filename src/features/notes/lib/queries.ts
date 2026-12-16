@@ -19,6 +19,7 @@ export const getNotes = cache(async (filters?: {
       content: filters?.search ? { contains: filters.search, mode: "insensitive" } : undefined,
     },
     orderBy: { createdAt: "desc" },
+    omit: { extractedText: true, embedHtml: true },
     include: {
       course: { select: { id: true, name: true, color: true } },
       folder: { select: { id: true, name: true, type: true, color: true } },
@@ -55,6 +56,7 @@ export const getDocumentLibraryNotes = cache(async (filters?: {
       content: filters?.search ? { contains: filters.search, mode: "insensitive" } : undefined,
     },
     orderBy: { updatedAt: "desc" },
+    omit: { extractedText: true, embedHtml: true },
     include: {
       course: { select: { id: true, name: true, color: true } },
       folder: { select: { id: true, name: true, type: true, color: true } },

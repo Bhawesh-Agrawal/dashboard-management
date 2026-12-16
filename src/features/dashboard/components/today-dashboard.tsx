@@ -15,6 +15,8 @@ import { FocusCarousel } from "@/features/dashboard/components/focus-carousel";
 import { TodayClassesCard } from "@/features/attendance/components/today-classes-card";
 import { DsaTodayCard } from "@/features/dsa/components/dsa-today-card";
 import type { DsaDueSummary } from "@/features/dsa/lib/summary";
+import { FocusTodayCard } from "@/features/focus/components/focus-today-card";
+import type { FocusTodaySummary } from "@/features/focus/lib/analytics-pure";
 import {
   WeatherTodayCard,
   type TodayWeatherSummary,
@@ -27,6 +29,7 @@ import { NextTripCard } from "@/features/tickets/components/next-trip-card";
 import type { NextTripSummary } from "@/features/tickets/lib/queries";
 import dynamic from "next/dynamic";
 import { resolveLayout, type WidgetId } from "../lib/widget-registry";
+import { filterUpNextDeadlines } from "../lib/up-next";
 import type { DashboardData } from "@/types";
 import type { ReactNode } from "react";
 
@@ -46,6 +49,7 @@ export function TodayDashboard({
   hiddenWidgets,
   userId,
   dsaSummary,
+  focusSummary,
   weatherSummary = null,
   weatherSlot,
   briefSummary = null,
@@ -57,6 +61,7 @@ export function TodayDashboard({
   hiddenWidgets: string[];
   userId: string;
   dsaSummary?: DsaDueSummary | null;
+  focusSummary?: FocusTodaySummary | null;
   weatherSummary?: TodayWeatherSummary | null;
   weatherSlot?: ReactNode;
   briefSummary?: BriefTodaySummary | null;
@@ -93,18 +98,7 @@ export function TodayDashboard({
       case "UpNext":
         return (
           <UpNext
-            deadlines={data.upcomingDeadlines.filter(
-              (d) => {
-                const itemDate = new Date(d.date);
-                const isToday = itemDate.toDateString() === today.toDateString();
-                const isPast = itemDate < today && !isToday;
-                // Remove overdue tasks (already shown in Overdue Banner + Task tab)
-                if (isPast && d.type === "task") return false;
-                // Remove today's deadlines (shown in DailyTimeline)
-                if (isToday) return false;
-                return true;
-              }
-            )}
+            deadlines={filterUpNextDeadlines(data.upcomingDeadlines, today)}
           />
         );
       case "AllOpenTasks":
@@ -148,6 +142,8 @@ export function TodayDashboard({
         return <TodayClassesCard todayClasses={data.todayClasses} />;
       case "DsaSummary":
         return <DsaTodayCard summary={dsaSummary} />;
+      case "FocusToday":
+        return <FocusTodayCard summary={focusSummary} />;
       default:
         return null;
     }

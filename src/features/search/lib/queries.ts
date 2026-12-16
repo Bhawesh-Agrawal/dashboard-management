@@ -26,20 +26,88 @@ export const globalSearch = cache(
     const results: SearchResult[] = [];
     const userId = await getCurrentUserId();
 
-    // Search Notes
-    const notes = await prisma.note.findMany({
-      where: {
-        AND: [
-          ownerWhere(userId),
-          { content: { contains: searchTerm, mode: "insensitive" } },
-        ],
-      },
-      take: 10,
-      include: {
-        course: { select: { id: true, name: true, color: true } },
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    const [notes, tasks, courses, projects] = await Promise.all([
+      prisma.note.findMany({
+        where: {
+          AND: [
+            ownerWhere(userId),
+            { content: { contains: searchTerm, mode: "insensitive" } },
+          ],
+        },
+        take: 10,
+        select: {
+          id: true,
+          content: true,
+          courseId: true,
+          course: { select: { id: true, name: true, color: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.task.findMany({
+        where: {
+          AND: [
+            { OR: [{ userId }, { userId: null }] },
+            {
+              OR: [
+                { title: { contains: searchTerm, mode: "insensitive" } },
+                { notes: { contains: searchTerm, mode: "insensitive" } },
+              ],
+            },
+          ],
+        },
+        take: 10,
+        select: {
+          id: true,
+          title: true,
+          notes: true,
+          courseId: true,
+          course: { select: { id: true, name: true, color: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.course.findMany({
+        where: {
+          AND: [
+            { semester: ownerWhere(userId) },
+            {
+              OR: [
+                { name: { contains: searchTerm, mode: "insensitive" } },
+                { code: { contains: searchTerm, mode: "insensitive" } },
+              ],
+            },
+          ],
+        },
+        take: 10,
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          instructor: true,
+          color: true,
+        },
+        orderBy: { name: "asc" },
+      }),
+      prisma.project.findMany({
+        where: {
+          AND: [
+            { domain: ownerWhere(userId) },
+            {
+              OR: [
+                { name: { contains: searchTerm, mode: "insensitive" } },
+                { description: { contains: searchTerm, mode: "insensitive" } },
+              ],
+            },
+          ],
+        },
+        take: 10,
+        select: {
+          id: true,
+          name: true,
+          description: true,
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
 
     for (const note of notes) {
       results.push({
@@ -54,26 +122,6 @@ export const globalSearch = cache(
       });
     }
 
-    // Search Tasks
-    const tasks = await prisma.task.findMany({
-      where: {
-        AND: [
-          { OR: [{ userId }, { userId: null }] },
-          {
-            OR: [
-              { title: { contains: searchTerm, mode: "insensitive" } },
-              { notes: { contains: searchTerm, mode: "insensitive" } },
-            ],
-          },
-        ],
-      },
-      take: 10,
-      include: {
-        course: { select: { id: true, name: true, color: true } },
-      },
-      orderBy: { createdAt: "desc" },
-    });
-
     for (const task of tasks) {
       results.push({
         id: task.id,
@@ -87,23 +135,6 @@ export const globalSearch = cache(
       });
     }
 
-    // Search Courses
-    const courses = await prisma.course.findMany({
-      where: {
-        AND: [
-          { semester: ownerWhere(userId) },
-          {
-            OR: [
-              { name: { contains: searchTerm, mode: "insensitive" } },
-              { code: { contains: searchTerm, mode: "insensitive" } },
-            ],
-          },
-        ],
-      },
-      take: 10,
-      orderBy: { name: "asc" },
-    });
-
     for (const course of courses) {
       results.push({
         id: course.id,
@@ -114,26 +145,6 @@ export const globalSearch = cache(
         url: `/courses/${course.id}`,
       });
     }
-
-    // Search Projects
-    const projects = await prisma.project.findMany({
-      where: {
-        AND: [
-          { domain: ownerWhere(userId) },
-          {
-            OR: [
-              { name: { contains: searchTerm, mode: "insensitive" } },
-              { description: { contains: searchTerm, mode: "insensitive" } },
-            ],
-          },
-        ],
-      },
-      take: 10,
-      include: {
-        domain: { select: { name: true, color: true } },
-      },
-      orderBy: { createdAt: "desc" },
-    });
 
     for (const project of projects) {
       results.push({

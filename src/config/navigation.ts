@@ -29,6 +29,7 @@ import {
   Code2,
   Plane,
   FileText as BriefIcon,
+  Timer,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -113,6 +114,14 @@ export const NAV_ITEMS: NavItem[] = [
     label: "DSA",
     href: "/dsa",
     icon: Code2,
+    group: "study",
+    appearsIn: ["more", "sidebar", "palette"],
+  },
+  {
+    id: "focus",
+    label: "Focus",
+    href: "/focus",
+    icon: Timer,
     group: "study",
     appearsIn: ["more", "sidebar", "palette"],
   },

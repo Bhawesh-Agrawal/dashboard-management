@@ -4,6 +4,13 @@ import { DEFAULT_TIMEZONE } from "@/lib/timezone";
 import type { NotificationPriority, NotificationType } from "./scheduler";
 import { DEFAULT_ENABLED_TYPES, DEFAULT_PRIORITY } from "./scheduler";
 
+export type PushUrgency = "very-low" | "low" | "normal" | "high";
+
+export interface PushSendOptions {
+  TTL?: number;
+  urgency?: PushUrgency;
+}
+
 export interface NotificationCandidate {
   userId: string;
   type: NotificationType;
@@ -17,6 +24,9 @@ export interface NotificationCandidate {
   actions?: { action: string; title: string }[];
   data?: Record<string, string | number | boolean | undefined>;
   requireInteraction?: boolean;
+  ttlSeconds?: number;
+  urgency?: PushUrgency;
+  expiresAt?: Date;
   /** If a candidate represents a digest, every covered item's dedupKey is also checked and recorded. */
   coveredItems?: Array<{ dedupKey: string; type: NotificationType }>;
 }
@@ -32,7 +42,8 @@ export interface PushSubscriptionRecord {
 
 export type PushSender = (
   subscription: { endpoint: string; keys: { p256dh: string; auth: string } },
-  payload: string
+  payload: string,
+  options?: PushSendOptions
 ) => Promise<unknown>;
 
 export interface DispatchResult {
@@ -119,8 +130,51 @@ async function createDefaultWebPushSender(): Promise<PushSender | null> {
   const vapidEmail = process.env.VAPID_EMAIL || "mailto:admin@example.com";
   webPush.default.setVapidDetails(vapidEmail, vapidPublicKey, vapidPrivateKey);
 
-  return async (subscription, payload) => {
-    return webPush.default.sendNotification(subscription, payload);
+  return async (subscription, payload, options) => {
+    return webPush.default.sendNotification(subscription, payload, options);
+  };
+}
+
+const DELIVERY_GRACE_MS: Record<NotificationType, number> = {
+  calendar_event: 10 * 60_000,
+  class_start: 10 * 60_000,
+  task_due: 15 * 60_000,
+  class_end: 30 * 60_000,
+  travel_leave: 60 * 60_000,
+  morning_brief: 3 * 3_600_000,
+  midday_brief: 3 * 3_600_000,
+  evening_brief: 3 * 3_600_000,
+  travel_checkin: 6 * 3_600_000,
+};
+
+const HIGH_URGENCY_TYPES = new Set<NotificationType>([
+  "calendar_event",
+  "class_start",
+  "class_end",
+  "task_due",
+  "travel_leave",
+]);
+
+export function resolvePushDeliveryPolicy(
+  candidate: NotificationCandidate,
+  now: Date
+): { ttlSeconds: number; urgency: PushUrgency; expiresAt: number } {
+  const graceMs = DELIVERY_GRACE_MS[candidate.type] ?? 30 * 60_000;
+  const expiresAtDate =
+    candidate.expiresAt ??
+    new Date(Math.max(candidate.scheduledFor.getTime(), now.getTime()) + graceMs);
+  const computedTtl = Math.max(
+    60,
+    Math.round((expiresAtDate.getTime() - now.getTime()) / 1000)
+  );
+  const ttlSeconds = candidate.ttlSeconds ?? computedTtl;
+  const urgency: PushUrgency =
+    candidate.urgency ?? (HIGH_URGENCY_TYPES.has(candidate.type) ? "high" : "normal");
+
+  return {
+    ttlSeconds,
+    urgency,
+    expiresAt: expiresAtDate.getTime(),
   };
 }
 
@@ -156,16 +210,30 @@ async function claimNotificationKeys(
     });
     if (existing) return false;
 
-    for (const item of items) {
-      await tx.sentNotification.create({
-        data: {
+    if (typeof tx.sentNotification.createMany === "function" && items.length > 1) {
+      await tx.sentNotification.createMany({
+        data: items.map((item) => ({
           userId,
           tag: item.dedupKey,
           dedupKey: item.dedupKey,
           type: item.type,
           sentAt: now,
-        },
+        })),
       });
+    } else {
+      await Promise.all(
+        items.map((item) =>
+          tx.sentNotification.create({
+            data: {
+              userId,
+              tag: item.dedupKey,
+              dedupKey: item.dedupKey,
+              type: item.type,
+              sentAt: now,
+            },
+          })
+        )
+      );
     }
     return true;
   };
@@ -327,14 +395,22 @@ export async function dispatchNotifications(
       continue;
     }
 
+    const deliveryPolicy = resolvePushDeliveryPolicy(candidate, now);
+    const pushOptions: PushSendOptions = {
+      TTL: deliveryPolicy.ttlSeconds,
+      urgency: deliveryPolicy.urgency,
+    };
+
     const payloadJson = JSON.stringify({
       title: candidate.title,
       body: candidate.body,
       tag: candidate.dedupKey,
+      expiresAt: deliveryPolicy.expiresAt,
       data: {
         url: candidate.url,
         type: candidate.type,
         dedupKey: candidate.dedupKey,
+        expiresAt: deliveryPolicy.expiresAt,
         ...(candidate.data ?? {}),
       },
       actions: candidate.actions ?? [],
@@ -351,7 +427,8 @@ export async function dispatchNotifications(
             endpoint: sub.endpoint,
             keys: { p256dh: sub.p256dh, auth: sub.auth },
           },
-          payloadJson
+          payloadJson,
+          pushOptions
         );
         deliveredForCandidate += 1;
         result.deliveredPushes += 1;

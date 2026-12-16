@@ -3,6 +3,10 @@
 import { useState } from "react";
 import { TrendingUp, Target, ChevronLeft, ChevronRight, CheckCircle2, Flame, Calendar, Clock } from "lucide-react";
 import type { DashboardData } from "@/types";
+import {
+  formatActivityBreakdownSummary,
+  sumActivityWindow,
+} from "@/features/dashboard/lib/activity-display";
 
 interface FocusCarouselProps {
   streakData: DashboardData["streakData"];
@@ -19,30 +23,22 @@ export function FocusCarousel({
 }: FocusCarouselProps) {
   const [activeSlide, setActiveSlide] = useState<0 | 1>(0);
 
-  const { currentStreak, activityMap } = streakData;
+  const { currentStreak, activityMap, activityBreakdown } = streakData;
 
-  // Calculate tasks completed this week (last 7 days) vs previous 7 days
+  // Calculate activities this week (last 7 days) vs previous 7 days
   const today = new Date();
-  let thisWeekCount = 0;
-  let lastWeekCount = 0;
+  const thisWeek = sumActivityWindow(activityMap, activityBreakdown, today, 0, 7);
+  const lastWeek = sumActivityWindow(activityMap, activityBreakdown, today, 7, 7);
+  const thisWeekCount = thisWeek.total;
+  const lastWeekCount = lastWeek.total;
+  const thisWeekSummary = formatActivityBreakdownSummary(thisWeek.breakdown);
 
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    const key = d.toISOString().split("T")[0];
-    thisWeekCount += activityMap[key] || 0;
-  }
-
-  for (let i = 7; i < 14; i++) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    const key = d.toISOString().split("T")[0];
-    lastWeekCount += activityMap[key] || 0;
-  }
-
-  const diffPercent = lastWeekCount > 0
-    ? Math.round(((thisWeekCount - lastWeekCount) / lastWeekCount) * 100)
-    : 100;
+  const diffPercent =
+    lastWeekCount > 0
+      ? Math.round(((thisWeekCount - lastWeekCount) / lastWeekCount) * 100)
+      : thisWeekCount > 0
+        ? 100
+        : 0;
 
   const completedRoutines = routines.filter((r) => r.completedToday).length;
 
@@ -111,6 +107,11 @@ export function FocusCarousel({
                   </span>
                 )}
               </div>
+              {thisWeekSummary && (
+                <p className="text-[0.65rem] text-muted-foreground mt-1 truncate" title={thisWeekSummary}>
+                  {thisWeekSummary}
+                </p>
+              )}
             </div>
 
             <div className="bg-muted/40 p-3 rounded-lg border border-border/50">

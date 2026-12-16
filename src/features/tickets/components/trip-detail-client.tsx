@@ -100,8 +100,7 @@ export function TripDetailClient({ trip }: { trip: TripDetailData }) {
 
   useEffect(() => {
     if (!primaryFile) return;
-    const url = `/api/tickets/${primaryFile.id}/file`;
-    void isDocumentCached(url).then((cached) => {
+    void isDocumentCached(primaryFile.id).then((cached) => {
       setOfflineReady(cached);
     });
   }, [primaryFile]);

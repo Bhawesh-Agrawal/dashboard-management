@@ -11,10 +11,10 @@
  * so API responses don't need to be cached in the service worker.
  */
 
-const APP_SHELL_CACHE = "app-shell-v2";
+const APP_SHELL_CACHE = "app-shell-v3";
 const PINNED_DOCUMENTS_CACHE = "pinned-documents-v1";
 
-// App shell files to cache (navigation routes)
+// App shell files to cache (navigation routes matching src/app/**/page.tsx)
 const APP_SHELL_FILES = [
   "/",
   "/today",
@@ -24,13 +24,17 @@ const APP_SHELL_FILES = [
   "/semesters",
   "/notes",
   "/projects",
+  "/dsa",
+  "/focus",
+  "/trips",
+  "/routines",
+  "/more",
   "/search",
   "/ask",
   "/settings",
-  "/routines",
 ];
 
-const PDFJS_PRECACHE_FILES = ["/pdfjs/pdf.worker.min.mjs"];
+const STATIC_PRECACHE_FILES = ["/offline.html", "/pdfjs/pdf.worker.min.mjs"];
 
 // Install event — cache app shell robustly (individual try/catch so one bad URL never aborts installation)
 self.addEventListener("install", (event) => {
@@ -38,7 +42,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(APP_SHELL_CACHE).then(async (cache) => {
       console.log("[SW] Caching app shell");
-      for (const file of [...APP_SHELL_FILES, ...PDFJS_PRECACHE_FILES]) {
+      for (const file of [...APP_SHELL_FILES, ...STATIC_PRECACHE_FILES]) {
         try {
           await cache.add(file);
         } catch (error) {
@@ -249,13 +253,22 @@ self.addEventListener("push", (event) => {
 
   try {
     const data = event.data.json();
+    const expiresAt =
+      typeof data.expiresAt === "number"
+        ? data.expiresAt
+        : typeof data.data?.expiresAt === "number"
+        ? data.data.expiresAt
+        : null;
+    if (expiresAt !== null && Date.now() > expiresAt) {
+      return;
+    }
 
     const title = data.title || "Academic Dashboard";
     const options = {
       body: data.body || "You have a new notification",
       // Don't set icon explicitly - let browser use app icon automatically
       // This prevents duplicate icons (browser shows app icon on left automatically)
-      badge: "/icon-72x72.png",
+      badge: "/badge-72x72.png",
       tag: data.tag || "default",
       data: data.data || {},
       actions: data.actions || [],
@@ -304,6 +317,7 @@ self.addEventListener("notificationclick", (event) => {
           // Show confirmation
           self.registration.showNotification("Snoozed", {
             body: "Notifications snoozed until class starts",
+            badge: "/badge-72x72.png",
             tag: `snooze-confirm-${tag}`,
             // Don't set icon - let browser use app icon
           });
@@ -346,6 +360,7 @@ self.addEventListener("notificationclick", (event) => {
         .then(() => {
           self.registration.showNotification("Attendance Marked", {
             body: `Marked as ${status} for ${data.date}`,
+            badge: "/badge-72x72.png",
             tag: `attendance-confirm-${data.courseId}-${data.date}`,
             // Don't set icon - let browser use app icon
           });

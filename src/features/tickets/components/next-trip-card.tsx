@@ -27,7 +27,7 @@ export function NextTripCard({ nextTrip }: { nextTrip: NextTripSummary | null })
     if (!nextTrip?.fileId) return;
     const fileId = nextTrip.fileId;
     const fileUrl = `/api/tickets/${fileId}/file`;
-    void isDocumentCached(fileUrl).then((cached) => {
+    void isDocumentCached(fileId).then((cached) => {
       if (!cached) {
         void saveDocumentOffline(fileId, fileUrl).catch(() => {});
       }

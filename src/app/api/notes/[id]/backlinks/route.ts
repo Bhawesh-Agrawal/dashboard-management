@@ -18,7 +18,15 @@ export async function GET(
       },
       include: {
         source: {
-          include: {
+          select: {
+            id: true,
+            title: true,
+            content: true,
+            tags: true,
+            courseId: true,
+            isPinned: true,
+            createdAt: true,
+            updatedAt: true,
             course: { select: { id: true, name: true, color: true } },
           },
         },

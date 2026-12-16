@@ -2,7 +2,9 @@
 
 import { useState, useTransition, useEffect } from "react";
 import { useIsOnline } from "@/lib/use-online";
-import { markAttendance } from "@/features/attendance/lib/actions";
+import { markAttendance, markTodayAttendanceBatch } from "@/features/attendance/lib/actions";
+import { markAttendanceBatchOffline } from "@/lib/sync/hooks";
+import { db } from "@/lib/sync/db";
 import { toast } from "sonner";
 import Link from "next/link";
 import type { DashboardData } from "@/types";
@@ -54,12 +56,8 @@ export function TodayClassesCard({
     cls: ClassItem,
     targetStatus: "present" | "absent" | "cancelled" | "unmarked"
   ) => {
-    if (!isOnline) {
-      toast.error("Offline — connect to the internet to mark attendance.");
-      return;
-    }
-
     const previousStatus = rowStates[cls.id]?.status ?? "unmarked";
+    const todayStr = new Date().toISOString().slice(0, 10);
 
     // Optimistic update
     setRowStates((prev) => ({
@@ -71,14 +69,49 @@ export function TodayClassesCard({
       },
     }));
 
+    if (!isOnline) {
+      try {
+        await markAttendanceBatchOffline([
+          {
+            courseId: cls.course.id,
+            classScheduleId: cls.id,
+            date: todayStr,
+            status: targetStatus,
+          },
+        ]);
+        setRowStates((prev) => ({
+          ...prev,
+          [cls.id]: { status: targetStatus, error: null, pending: false },
+        }));
+        toast.success(`Saved ${targetStatus} offline — will sync when online`);
+      } catch {
+        setRowStates((prev) => ({
+          ...prev,
+          [cls.id]: { status: previousStatus, error: "Not saved, tap to retry", pending: false },
+        }));
+      }
+      return;
+    }
+
     try {
-      const todayStr = new Date().toISOString().slice(0, 10);
-      await markAttendance({
-        courseId: cls.course.id,
-        classScheduleId: cls.id,
-        date: todayStr,
-        status: targetStatus,
-      });
+      await Promise.all([
+        markAttendance({
+          courseId: cls.course.id,
+          classScheduleId: cls.id,
+          date: todayStr,
+          status: targetStatus,
+        }),
+        db.attendance
+          .put({
+            id: `${cls.id}_${todayStr}`,
+            courseId: cls.course.id,
+            date: todayStr,
+            status: targetStatus === "unmarked" ? "not_marked" : targetStatus,
+            dirty: 0,
+            _deleted: 0,
+          })
+          .catch(() => {}),
+      ]);
 
       setRowStates((prev) => ({
         ...prev,
@@ -104,32 +137,48 @@ export function TodayClassesCard({
   };
 
   const handleMarkAllPresent = () => {
-    if (!isOnline) {
-      toast.error("Offline — connect to the internet to mark attendance.");
-      return;
-    }
-
     startBulkTransition(async () => {
       try {
         const todayStr = new Date().toISOString().slice(0, 10);
-        // Optimistically set all to present
         const nextStates: Record<string, ClassOccurrenceState> = { ...rowStates };
         for (const cls of todayClasses) {
           nextStates[cls.id] = { status: "present", error: null, pending: true };
         }
         setRowStates(nextStates);
 
-        // Call markAttendance for each today class
-        await Promise.all(
-          todayClasses.map((cls) =>
-            markAttendance({
-              courseId: cls.course.id,
-              classScheduleId: cls.id,
-              date: todayStr,
-              status: "present",
-            })
-          )
-        );
+        const batchItems = todayClasses.map((cls) => ({
+          courseId: cls.course.id,
+          classScheduleId: cls.id,
+          date: todayStr,
+          status: "present" as const,
+        }));
+
+        if (!isOnline) {
+          await markAttendanceBatchOffline(batchItems);
+          const finalized: Record<string, ClassOccurrenceState> = {};
+          for (const cls of todayClasses) {
+            finalized[cls.id] = { status: "present", error: null, pending: false };
+          }
+          setRowStates(finalized);
+          toast.success("All classes marked present offline — will sync when online!");
+          return;
+        }
+
+        await Promise.all([
+          markTodayAttendanceBatch(batchItems),
+          db.attendance
+            .bulkPut(
+              batchItems.map((b) => ({
+                id: `${b.classScheduleId}_${b.date}`,
+                courseId: b.courseId,
+                date: b.date,
+                status: "present" as const,
+                dirty: 0 as const,
+                _deleted: 0 as const,
+              }))
+            )
+            .catch(() => {}),
+        ]);
 
         const finalized: Record<string, ClassOccurrenceState> = {};
         for (const cls of todayClasses) {
@@ -137,7 +186,7 @@ export function TodayClassesCard({
         }
         setRowStates(finalized);
         toast.success("All classes today marked present!");
-      } catch (err) {
+      } catch {
         toast.error("Failed to mark all classes present");
       }
     });

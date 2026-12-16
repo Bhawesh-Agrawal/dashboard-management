@@ -48,28 +48,24 @@ export async function copyCoursesFromSemesterAction(
     return { copied: [] as Array<{ id: string; name: string; code: string | null; credits: number; instructor: string | null }> };
   }
 
-  const created = [];
-  for (const c of sourceCourses) {
-    const row = await prisma.course.create({
-      data: {
-        semesterId: targetSemesterId,
-        name: c.name,
-        code: c.code,
-        credits: c.credits,
-        instructor: c.instructor,
-        color: c.color,
-        targetGrade: c.targetGrade,
-      },
-      select: {
-        id: true,
-        name: true,
-        code: true,
-        credits: true,
-        instructor: true,
-      },
-    });
-    created.push(row);
-  }
+  const created = await prisma.course.createManyAndReturn({
+    data: sourceCourses.map((c) => ({
+      semesterId: targetSemesterId,
+      name: c.name,
+      code: c.code,
+      credits: c.credits,
+      instructor: c.instructor,
+      color: c.color,
+      targetGrade: c.targetGrade,
+    })),
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      credits: true,
+      instructor: true,
+    },
+  });
 
   revalidatePath(`/semesters/${targetSemesterId}`);
   revalidatePath("/semesters/setup");

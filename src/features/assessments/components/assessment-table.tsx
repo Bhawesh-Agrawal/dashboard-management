@@ -4,6 +4,16 @@ import { useState } from "react";
 import { updateAssessment, createAssessment, deleteAssessment } from "@/features/assessments/lib/actions";
 import type { Assessment } from "@prisma/client";
 import { Plus, Trash2 } from "lucide-react";
+import { StartFocusTrigger } from "@/features/focus/components/start-focus-trigger";
+import {
+  computeCourseGradeSummary,
+  defaultGradingConfigForScale,
+} from "@/features/assessments/lib/grade-math";
+import {
+  EditCourseDialog,
+  type EditableCourseData,
+} from "@/features/courses/components/edit-course-dialog";
+import type { GradingTierRow } from "@/features/assessments/components/config-table-editor";
 
 const componentLabels: Record<string, string> = {
   minor_assignment: "Minor + Assignment",
@@ -27,6 +37,8 @@ export function AssessmentSection({
   attendanceMode,
   manualPresent,
   manualTotalClasses,
+  gradingConfig,
+  courseForEdit,
 }: {
   courseId: string;
   assessments: Assessment[];
@@ -40,6 +52,8 @@ export function AssessmentSection({
   manualPresent?: number | null;
   /** Manual mode: total classes held */
   manualTotalClasses?: number | null;
+  gradingConfig?: GradingTierRow[];
+  courseForEdit?: EditableCourseData;
 }) {
   const [showForm, setShowForm] = useState(false);
 
@@ -53,29 +67,35 @@ export function AssessmentSection({
     {} as Record<string, Assessment[]>
   );
 
-  // Sum manual assessments only (attendance excluded from this total)
-  let manualObtained = 0;
-  let manualMax = 0;
-  for (const a of assessments) {
-    if (a.componentType === "attendance") continue;
-    if (a.obtainedMarks !== null) manualObtained += a.obtainedMarks;
-    manualMax += a.maxMarks;
-  }
-
   // Include attendance in the full total
   const hasAttendanceRow = assessments.some((a) => a.componentType === "attendance");
   const attMarks = hasAttendanceRow ? (attendanceMarks ?? 0) : 0;
-  const fullObtained = manualObtained + attMarks;
-  const fullMax = manualMax + (hasAttendanceRow ? 5 : 0);
+  const effectiveGrading =
+    gradingConfig && gradingConfig.length > 0
+      ? gradingConfig
+      : defaultGradingConfigForScale();
+  const gradeSummary = computeCourseGradeSummary(
+    assessments,
+    attMarks,
+    effectiveGrading
+  );
+  const fullObtained = gradeSummary.obtained;
+  const fullMax = gradeSummary.max;
+  const formattedPct = Number.isInteger(gradeSummary.percentage)
+    ? `${gradeSummary.percentage}%`
+    : `${gradeSummary.percentage.toFixed(1)}%`;
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <h2 className="section-label">Assessments</h2>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {fullMax > 0 && (
             <span className="text-sm text-muted-foreground">
-              {fullObtained}/{fullMax} ({Math.round((fullObtained / fullMax) * 100)}%)
+              {fullObtained}/{fullMax} ({formattedPct}) ·{" "}
+              <span className="font-medium text-foreground">
+                GP {gradeSummary.gradePoint.toFixed(1)}
+              </span>
               {hasAttendanceRow && attendancePercent !== undefined && (
                 <span className="ml-1 text-[0.65rem]">
                   — incl. {attMarks}/5 from {Math.round(attendancePercent)}% attendance
@@ -85,6 +105,13 @@ export function AssessmentSection({
                 </span>
               )}
             </span>
+          )}
+          {courseForEdit && (
+            <EditCourseDialog
+              course={courseForEdit}
+              initialTab="grading"
+              triggerLabel="Grading"
+            />
           )}
           <button
             onClick={() => setShowForm(!showForm)}
@@ -223,16 +250,24 @@ function AssessmentRow({
         )}
       </div>
       {!isAttendance && (
-        <form
-          action={deleteAssessment.bind(null, assessment.id, courseId)}
-          onSubmit={(e) => {
-            if (!confirm("Delete this assessment?")) e.preventDefault();
-          }}
-        >
-          <button type="submit" className="p-1 text-muted-foreground hover:text-destructive transition-colors">
-            <Trash2 className="h-3 w-3" />
-          </button>
-        </form>
+        <>
+          <StartFocusTrigger
+            targetType="assessment"
+            targetId={assessment.id}
+            courseId={courseId}
+            title="Study for this assessment"
+          />
+          <form
+            action={deleteAssessment.bind(null, assessment.id, courseId)}
+            onSubmit={(e) => {
+              if (!confirm("Delete this assessment?")) e.preventDefault();
+            }}
+          >
+            <button type="submit" className="p-1 text-muted-foreground hover:text-destructive transition-colors">
+              <Trash2 className="h-3 w-3" />
+            </button>
+          </form>
+        </>
       )}
     </div>
   );

@@ -121,31 +121,32 @@ export async function appendAiMessage(input: {
   proposals?: AssistantProposal[];
   usage?: TokenUsage;
 }) {
-  const msg = await prisma.aiMessage.create({
-    data: {
-      conversationId: input.conversationId,
-      userId: input.userId,
-      role: input.role,
-      content: input.content,
-      ...(input.toolCalls !== undefined
-        ? { toolCalls: input.toolCalls as Prisma.InputJsonValue }
-        : {}),
-      ...(input.sources !== undefined
-        ? { sources: input.sources as unknown as Prisma.InputJsonValue }
-        : {}),
-      ...(input.proposals !== undefined
-        ? { proposals: input.proposals as unknown as Prisma.InputJsonValue }
-        : {}),
-      ...(input.usage !== undefined
-        ? { usage: input.usage as unknown as Prisma.InputJsonValue }
-        : {}),
-    },
-  });
-
-  await prisma.aiConversation.update({
-    where: { id: input.conversationId },
-    data: { updatedAt: new Date() },
-  });
+  const [msg] = await Promise.all([
+    prisma.aiMessage.create({
+      data: {
+        conversationId: input.conversationId,
+        userId: input.userId,
+        role: input.role,
+        content: input.content,
+        ...(input.toolCalls !== undefined
+          ? { toolCalls: input.toolCalls as Prisma.InputJsonValue }
+          : {}),
+        ...(input.sources !== undefined
+          ? { sources: input.sources as unknown as Prisma.InputJsonValue }
+          : {}),
+        ...(input.proposals !== undefined
+          ? { proposals: input.proposals as unknown as Prisma.InputJsonValue }
+          : {}),
+        ...(input.usage !== undefined
+          ? { usage: input.usage as unknown as Prisma.InputJsonValue }
+          : {}),
+      },
+    }),
+    prisma.aiConversation.update({
+      where: { id: input.conversationId },
+      data: { updatedAt: new Date() },
+    }),
+  ]);
 
   return msg;
 }
@@ -191,11 +192,10 @@ export async function purgeOldConversationsAllUsers(): Promise<number> {
     distinct: ["userId"],
     select: { userId: true },
   });
-  let deleted = 0;
-  for (const u of users) {
-    deleted += await purgeOldConversationsForUser(u.userId);
-  }
-  return deleted;
+  const counts = await Promise.all(
+    users.map((u) => purgeOldConversationsForUser(u.userId))
+  );
+  return counts.reduce((sum, c) => sum + c, 0);
 }
 
 export async function getTodayAiUsage(userId: string): Promise<{

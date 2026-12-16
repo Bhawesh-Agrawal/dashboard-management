@@ -36,6 +36,7 @@ const CARD_TITLES: Record<BriefCardId, string> = {
   deadlines: "Deadlines",
   travel: "Travel & Tickets",
   study: "DSA & Study",
+  focus: "Focus Recap",
   notes: "Recent Notes",
   nudges: "Setup Nudges",
   quickActions: "Quick Actions",
@@ -630,6 +631,62 @@ export function BriefView({
                         Log Attempt
                       </Link>
                     </div>
+                  </div>
+                </CollapsibleCard>
+              );
+            }
+
+            if (cardId === "focus" && v2.focus && (v2.focus.todayMinutes > 0 || v2.kind === "evening")) {
+              const hrs = Math.floor(v2.focus.todayMinutes / 60);
+              const mins = v2.focus.todayMinutes % 60;
+              const durationStr = hrs > 0 ? (mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`) : `${mins}m`;
+              return (
+                <CollapsibleCard
+                  key={cardId}
+                  cardId={cardId}
+                  title={CARD_TITLES[cardId]}
+                  badge={durationStr}
+                  defaultOpen={v2.kind === "evening" || DEFAULT_EXPANDED.has(cardId)}
+                >
+                  <div className="space-y-3 pt-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground">
+                        {v2.focus.todaySessions} session{v2.focus.todaySessions === 1 ? "" : "s"} ·{" "}
+                        {v2.focus.goalPercent}% of {v2.focus.goalMinutes}m goal
+                      </span>
+                      {v2.focus.streakDays > 0 && (
+                        <span className="font-mono text-foreground">
+                          {v2.focus.streakDays}d streak
+                        </span>
+                      )}
+                    </div>
+                    <div className="h-2 rounded-full bg-muted overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-primary transition-all"
+                        style={{ width: `${Math.min(100, v2.focus.goalPercent)}%` }}
+                      />
+                    </div>
+                    {v2.focus.topTargets.length > 0 && (
+                      <ul className="divide-y divide-border">
+                        {v2.focus.topTargets.map((t, idx) => (
+                          <li
+                            key={idx}
+                            className="py-1.5 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="truncate text-foreground">{t.label}</span>
+                            <span className="font-mono text-muted-foreground shrink-0">
+                              {t.minutes}m
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <Link
+                      href="/focus"
+                      className="text-xs text-primary hover:underline min-h-[44px] inline-flex items-center"
+                    >
+                      Open Focus Dashboard
+                    </Link>
                   </div>
                 </CollapsibleCard>
               );

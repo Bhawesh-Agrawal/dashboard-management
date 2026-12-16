@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireDsaUserId } from "./ownership";
 import { DsaSessionInputSchema } from "./schemas";
 import { dsaParseDate } from "./time";
+import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
 import type { z } from "zod";
 
 function cleanOpt(val: string | null | undefined): string | null {
@@ -47,9 +48,11 @@ export async function upsertDsaSession(
     },
   });
 
+  invalidateActivityStreakCache(userId);
   revalidatePath("/dsa");
   revalidatePath("/dsa/log");
   revalidatePath("/dsa/report");
+  revalidatePath("/today");
 
   return { ok: true, session };
 }

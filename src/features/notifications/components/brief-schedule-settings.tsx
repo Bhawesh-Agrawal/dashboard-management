@@ -17,6 +17,7 @@ const CARD_LABELS: Record<BriefCardId, string> = {
   deadlines: "Deadlines",
   travel: "Travel & Tickets",
   study: "DSA & Study",
+  focus: "Focus Recap",
   notes: "Recent Notes",
   nudges: "Setup Nudges",
   quickActions: "Quick Actions",

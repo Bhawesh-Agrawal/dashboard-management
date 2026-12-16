@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { getCurrentUserId } from "@/lib/auth";
-import { memCache } from "@/lib/mem-cache";
+import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
 
 /**
  * Lightweight course list for the Link-to picker (called from client components).
@@ -134,6 +134,9 @@ export async function updateTask(
     },
   });
 
+  if (data.status === "done" || data.status === "open") {
+    invalidateActivityStreakCache(userId);
+  }
   revalidatePath("/tasks");
   revalidatePath("/today");
   if (task.courseId) revalidatePath(`/courses/${task.courseId}`);
@@ -151,6 +154,7 @@ export async function deleteTask(id: string) {
     select: { courseId: true, projectId: true },
   });
 
+  invalidateActivityStreakCache(userId);
   revalidatePath("/tasks");
   revalidatePath("/today");
   if (task.courseId) revalidatePath(`/courses/${task.courseId}`);
@@ -176,6 +180,7 @@ export async function toggleTaskDone(id: string) {
     },
   });
 
+  invalidateActivityStreakCache(userId);
   revalidatePath("/tasks");
   revalidatePath("/today");
   if (task.courseId) revalidatePath(`/courses/${task.courseId}`);

@@ -68,6 +68,7 @@ model Course {
   attendanceMarksConfigs AttendanceMarksConfig[]
   files                  FileAttachment[]
   documentFolders        DocumentFolder[]
+  focusSessions          FocusSession[]
 
   @@index([semesterId])
   @@map("courses")
@@ -162,6 +163,7 @@ model Assessment {
   date          DateTime?      @db.Date
 
   course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  focusSessions FocusSession[]
 
   @@index([courseId])
   @@map("assessments")
@@ -233,6 +235,7 @@ model Task {
   project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
   domain  Domain?  @relation(fields: [domainId], references: [id], onDelete: SetNull)
   linkedNotes Note[]
+  focusSessions FocusSession[]
 
   @@index([userId])
   @@index([userId, status, dueDate])
@@ -659,6 +662,7 @@ model Project {
   milestones Milestone[]
   tasks      Task[]
   linkedNotes Note[]
+  focusSessions FocusSession[]
 
   @@map("projects")
 }
@@ -1214,6 +1218,7 @@ model DsaTopic {
   updatedAt DateTime       @updatedAt @map("updated_at")
 
   problems DsaProblem[]
+  focusSessions FocusSession[]
 
   @@unique([userId, name])
   @@index([userId, order])
@@ -1248,6 +1253,7 @@ model DsaProblem {
 
   topic    DsaTopic     @relation(fields: [topicId], references: [id], onDelete: Cascade)
   attempts DsaAttempt[]
+  focusSessions FocusSession[]
 
   @@unique([userId, importKey])
   @@index([userId, topicId, orderInTopic])
@@ -1383,3 +1389,108 @@ model AcademicCalendarEntry {
   @@map("academic_calendar_entries")
 }
 // ─── End DSA Progress Tracker ───────────────────────────────
+
+// ═════════════════════════════════════════════════════════════
+// FOCUS & POMODORO / STOPWATCH TRACKER (ADDITIVE MODULE)
+// ═════════════════════════════════════════════════════════════
+
+enum FocusMode {
+  pomodoro
+  stopwatch
+}
+
+enum FocusTargetType {
+  course
+  assessment
+  task
+  dsa
+  project
+  general
+}
+
+enum FocusSessionStatus {
+  active
+  paused
+  completed
+  cancelled
+}
+
+model FocusSession {
+  id               String             @id @default(uuid())
+  userId           String             @map("user_id")
+  mode             FocusMode
+  targetType       FocusTargetType    @map("target_type")
+  status           FocusSessionStatus @default(active)
+  title            String
+  notes            String?
+  focusRating      Int?               @map("focus_rating") // 1-5 self-rating
+
+  courseId         String?            @map("course_id")
+  taskId           String?            @map("task_id")
+  assessmentId     String?            @map("assessment_id")
+  projectId        String?            @map("project_id")
+  dsaTopicId       String?            @map("dsa_topic_id")
+  dsaProblemId     String?            @map("dsa_problem_id")
+
+  plannedMinutes   Int?               @map("planned_minutes")
+  pomodoroWorkMin  Int?               @map("pomodoro_work_min")
+  pomodoroBreakMin Int?               @map("pomodoro_break_min")
+  completedCycles  Int                @default(0) @map("completed_cycles")
+
+  startedAt        DateTime           @default(now()) @map("started_at")
+  pausedAt         DateTime?          @map("paused_at")
+  pausedSeconds    Int                @default(0) @map("paused_seconds")
+  endedAt          DateTime?          @map("ended_at")
+  durationSeconds  Int                @default(0) @map("duration_seconds")
+  localDate        DateTime           @db.Date @map("local_date")
+  clientRequestId  String?            @map("client_request_id")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  course     Course?     @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  task       Task?       @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  assessment Assessment? @relation(fields: [assessmentId], references: [id], onDelete: SetNull)
+  project    Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  dsaTopic   DsaTopic?   @relation(fields: [dsaTopicId], references: [id], onDelete: SetNull)
+  dsaProblem DsaProblem? @relation(fields: [dsaProblemId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, clientRequestId])
+  @@index([userId, localDate])
+  @@index([userId, startedAt])
+  @@index([userId, targetType, startedAt])
+  @@index([userId, status])
+  @@index([taskId])
+  @@index([courseId])
+  @@map("focus_sessions")
+}
+
+model FocusSettings {
+  id                    String    @id @default(uuid())
+  userId                String    @unique @map("user_id")
+  defaultMode           FocusMode @default(pomodoro) @map("default_mode")
+  pomodoroWorkMin       Int       @default(25) @map("pomodoro_work_min")
+  shortBreakMin         Int       @default(5) @map("short_break_min")
+  longBreakMin          Int       @default(15) @map("long_break_min")
+  cyclesBeforeLongBreak Int       @default(4) @map("cycles_before_long_break")
+  dailyGoalMinutes      Int       @default(120) @map("daily_goal_minutes")
+  autoStartBreaks       Boolean   @default(false) @map("auto_start_breaks")
+  soundEnabled          Boolean   @default(true) @map("sound_enabled")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@map("focus_settings")
+}
+
+// ─── Sync Tombstone ───────────────────────────────────────
+// Additive deletion log for cursor-based incremental delta sync across devices.
+model SyncTombstone {
+  id        String   @id @default(cuid())
+  userId    String?  @map("user_id")
+  tableName String   @map("table_name")
+  recordId  String   @map("record_id")
+  deletedAt DateTime @default(now()) @map("deleted_at")
+
+  @@index([userId, deletedAt])
+  @@index([tableName, deletedAt])
+  @@map("sync_tombstones")
+}

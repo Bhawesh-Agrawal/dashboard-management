@@ -20,15 +20,18 @@ export function FallbackNotice({
 }) {
   const [regenerating, setRegenerating] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const dateRange = `${format(new Date(periodStart), "MMM d, yyyy")} – ${format(new Date(periodEnd), "MMM d, yyyy")}`;
 
   async function handleRegenerate() {
     setRegenerating(true);
+    setError(null);
     const result = await generateReviewAction(type);
     if (result.ok) {
       window.location.href = `/reviews/${result.review.id}`;
     } else {
+      setError(result.error);
       setRegenerating(false);
     }
   }
@@ -80,6 +83,12 @@ export function FallbackNotice({
             {deleting ? "Deleting..." : "Delete"}
           </button>
         </div>
+
+        {error && (
+          <p className="mt-4 text-xs text-destructive max-w-md mx-auto">
+            {error}
+          </p>
+        )}
       </div>
     </div>
   );

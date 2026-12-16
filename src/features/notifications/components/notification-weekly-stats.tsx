@@ -17,16 +17,21 @@ const TYPE_LABELS: Record<string, string> = {
   evening_brief: "Evening Brief",
 };
 
-export function NotificationWeeklyStats() {
-  const [stats, setStats] = useState<NotificationTypeStats[]>([]);
-  const [loading, setLoading] = useState(true);
+export function NotificationWeeklyStats({
+  initialStats,
+}: {
+  initialStats?: NotificationTypeStats[];
+}) {
+  const [stats, setStats] = useState<NotificationTypeStats[]>(initialStats ?? []);
+  const [loading, setLoading] = useState(initialStats === undefined);
 
   useEffect(() => {
+    if (initialStats !== undefined) return;
     getNotificationWeeklyStats().then((s) => {
       setStats(s);
       setLoading(false);
     });
-  }, []);
+  }, [initialStats]);
 
   if (loading) {
     return (

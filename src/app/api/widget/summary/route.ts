@@ -21,7 +21,7 @@ export async function GET(request: Request) {
 
   const userId = auth.userId ?? undefined;
 
-  const [topTasks, routinesData, upcomingEvents, birthdayEvents, streakData] =
+  const [topTasks, routinesData, upcomingEvents, streakData] =
     await Promise.all([
       prisma.task.findMany({
         where: { starred: true, status: "open", ...(userId ? { OR: [{ userId }, { userId: null }] } : {}) },
@@ -42,23 +42,18 @@ export async function GET(request: Request) {
 
         if (routines.length === 0) return [];
 
-        const thirtyDaysAgo = new Date(today);
-        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+        const todayStr = today.toISOString().split("T")[0];
+        const todayDateOnly = new Date(`${todayStr}T00:00:00.000Z`);
 
         const completions = await prisma.routineCompletion.findMany({
           where: {
             routineId: { in: routines.map((r) => r.id) },
-            date: { gte: thirtyDaysAgo },
+            date: todayDateOnly,
           },
-          select: { routineId: true, date: true },
+          select: { routineId: true },
         });
 
-        const todayStr = today.toISOString().split("T")[0];
-        const completedToday = new Set(
-          completions
-            .filter((c) => c.date.toISOString().split("T")[0] === todayStr)
-            .map((c) => c.routineId)
-        );
+        const completedToday = new Set(completions.map((c) => c.routineId));
 
         return routines.map((r) => ({
           id: r.id,
@@ -70,40 +65,22 @@ export async function GET(request: Request) {
       prisma.event.findMany({
         where: {
           dateTime: { gte: today, lte: windowEnd },
-          eventType: { not: "birthday" },
         },
         orderBy: { dateTime: "asc" },
         take: 3,
         select: { title: true, dateTime: true, eventType: true },
       }),
 
-      prisma.event.findMany({
-        where: {
-          dateTime: { gte: today, lte: windowEnd },
-          eventType: "birthday",
-        },
-        orderBy: { dateTime: "asc" },
-        take: 3,
-        select: { title: true, dateTime: true, eventType: true },
-      }),
-
-      computeActivityStreak(180),
+      userId
+        ? computeActivityStreak(180, userId)
+        : Promise.resolve({ activityMap: {}, activityBreakdown: {}, currentStreak: 0 }),
     ]);
 
-  const allEvents = [
-    ...upcomingEvents.map((e) => ({
-      title: e.title,
-      date: e.dateTime.toISOString().split("T")[0],
-      type: "event" as const,
-    })),
-    ...birthdayEvents.map((e) => ({
-      title: e.title,
-      date: e.dateTime.toISOString().split("T")[0],
-      type: "birthday" as const,
-    })),
-  ]
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .slice(0, 3);
+  const allEvents = upcomingEvents.map((e) => ({
+    title: e.title,
+    date: e.dateTime.toISOString().split("T")[0],
+    type: (e.eventType === "birthday" ? "birthday" : "event") as "birthday" | "event",
+  }));
 
   const topTaskSlots = Array.from({ length: 3 }, (_, i) => {
     const t = topTasks[i];

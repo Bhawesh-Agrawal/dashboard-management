@@ -8,6 +8,7 @@ import { EditTaskDialog } from "./edit-task-dialog";
 import { TaskLinkBadge } from "./task-link-badge";
 import type { LinkToOption } from "./link-to-picker";
 import { SwipeToReveal } from "@/components/shared/swipe-to-reveal";
+import { StartFocusTrigger } from "@/features/focus/components/start-focus-trigger";
 
 export function TaskList({
   tasks,
@@ -160,6 +161,16 @@ function TaskRow({
               </div>
             </div>
           </div>
+
+          {optimisticTask.status === "open" && (
+            <StartFocusTrigger
+              targetType="task"
+              targetId={task.id}
+              label={task.title}
+              courseId={task.courseId ?? undefined}
+              title="Start focus session on this task"
+            />
+          )}
 
           <button
             onClick={() => setEditOpen(true)}

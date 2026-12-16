@@ -252,19 +252,6 @@ export async function resetToDefaultPreferences(): Promise<{ success: boolean }>
       where: { userId },
     });
 
-    // Create rows for the 4 default types (ON)
-    for (const type of DEFAULT_ENABLED_TYPES) {
-      await prisma.notificationPreference.create({
-        data: {
-          userId,
-          type,
-          enabled: true,
-          priority: DEFAULT_PRIORITY[type],
-        },
-      });
-    }
-
-    // Create rows for all other types (OFF)
     const allTypes: NotificationType[] = [
       "class_start",
       "class_end",
@@ -273,18 +260,15 @@ export async function resetToDefaultPreferences(): Promise<{ success: boolean }>
       "morning_brief",
       "evening_brief",
     ];
-    for (const type of allTypes) {
-      if (!DEFAULT_ENABLED_TYPES.includes(type)) {
-        await prisma.notificationPreference.create({
-          data: {
-            userId,
-            type,
-            enabled: false,
-            priority: DEFAULT_PRIORITY[type],
-          },
-        });
-      }
-    }
+    const typesToCreate = Array.from(new Set([...DEFAULT_ENABLED_TYPES, ...allTypes]));
+    await prisma.notificationPreference.createMany({
+      data: typesToCreate.map((type) => ({
+        userId,
+        type,
+        enabled: DEFAULT_ENABLED_TYPES.includes(type),
+        priority: DEFAULT_PRIORITY[type],
+      })),
+    });
 
     return { success: true };
   } catch (error) {
@@ -311,37 +295,37 @@ export async function getNotificationWeeklyStats(): Promise<NotificationTypeStat
     const weekAgo = getNow();
     weekAgo.setDate(weekAgo.getDate() - 7);
 
-    const rows = await prisma.sentNotification.groupBy({
-      by: ["type"],
-      where: {
-        userId,
-        sentAt: { gte: weekAgo },
-      },
-      _count: { id: true },
-    });
-
-    const stats: NotificationTypeStats[] = [];
-
-    for (const row of rows) {
-      const sent = row._count.id;
-      const opened = await prisma.sentNotification.count({
+    const [rows, openedRows] = await Promise.all([
+      prisma.sentNotification.groupBy({
+        by: ["type"],
         where: {
           userId,
-          type: row.type,
+          sentAt: { gte: weekAgo },
+        },
+        _count: { id: true },
+      }),
+      prisma.sentNotification.groupBy({
+        by: ["type"],
+        where: {
+          userId,
           sentAt: { gte: weekAgo },
           openedAt: { not: null },
         },
-      });
+        _count: { id: true },
+      }),
+    ]);
 
-      stats.push({
+    const openedByType = new Map(openedRows.map((r) => [r.type, r._count.id]));
+    return rows.map((row) => {
+      const sent = row._count.id;
+      const opened = openedByType.get(row.type) ?? 0;
+      return {
         type: row.type,
         sent,
         opened,
         openRate: sent > 0 ? Math.round((opened / sent) * 100) : 0,
-      });
-    }
-
-    return stats;
+      };
+    });
   } catch {
     return [];
   }

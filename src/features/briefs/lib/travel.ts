@@ -69,19 +69,13 @@ export async function attachTravelMetadataToEventAction(input: {
         where: { userId, id: { in: input.noteIds } },
         select: { id: true },
       });
-      for (const n of ownedNotes) {
-        await prisma.eventDocument.upsert({
-          where: {
-            eventId_noteId: {
-              eventId: targetEventId,
-              noteId: n.id,
-            },
-          },
-          create: {
+      if (ownedNotes.length > 0) {
+        await prisma.eventDocument.createMany({
+          data: ownedNotes.map((n) => ({
             eventId: targetEventId,
             noteId: n.id,
-          },
-          update: {},
+          })),
+          skipDuplicates: true,
         });
       }
     }

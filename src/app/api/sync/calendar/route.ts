@@ -16,6 +16,7 @@ import {
   type LocalCalendarEventInput,
 } from "@/features/calendar/lib/event-formatting";
 import type { CalendarEvent } from "@/types";
+import { withRequestTiming } from "@/lib/instrumentation/request-context";
 
 interface CalendarRequest {
   tasks: {
@@ -45,7 +46,8 @@ interface CalendarRequest {
  * (class schedules, assessments, Google Calendar) into unified CalendarEvent[].
  */
 export async function POST(request: NextRequest) {
-  try {
+  return withRequestTiming(async () => {
+    try {
     const userId = await getCurrentUserId();
     const { searchParams } = new URL(request.url);
     const startDate = new Date(searchParams.get("start") || new Date().toISOString());
@@ -244,5 +246,6 @@ export async function POST(request: NextRequest) {
       { error: "Failed to fetch calendar data" },
       { status: 500 }
     );
-  }
+    }
+  });
 }

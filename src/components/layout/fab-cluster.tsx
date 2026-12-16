@@ -12,11 +12,13 @@ import {
   MessageSquare,
 } from "lucide-react";
 import {
-  createTask,
   getCoursesForPicker,
   getProjectsForPicker,
 } from "@/features/tasks/lib/actions";
-import { createNote } from "@/features/notes/lib/actions";
+import {
+  createTask as createTaskOffline,
+  createNote as createNoteOffline,
+} from "@/lib/sync/hooks";
 import { parseQuickCaptureAction } from "@/features/notes/lib/actions-nlp";
 import type { ParsedCapture } from "@/features/notes/lib/nlp-parsing";
 import type { LinkToOption } from "@/features/tasks/components/link-to-picker";
@@ -141,13 +143,13 @@ export function FabCluster() {
   async function handleTaskSubmit(data: TaskFormData) {
     setLoading(true);
     try {
-      await createTask({
+      await createTaskOffline({
         title: data.title,
         notes: data.notes,
-        dueDate: data.dueDate,
+        dueDate: data.dueDate ? new Date(data.dueDate).toISOString() : undefined,
         priority: data.priority,
-        courseId: data.courseId,
-        projectId: data.projectId,
+        courseId: data.courseId || undefined,
+        projectId: data.projectId || undefined,
         estimatedDuration: data.estimatedDuration,
       });
     } finally {
@@ -175,15 +177,15 @@ export function FabCluster() {
     try {
       if (parsed) {
         if (parsed.type === "task" && parsed.title) {
-          await createTask({
+          await createTaskOffline({
             title: parsed.title,
             notes: parsed.content,
-            dueDate: parsed.dueDate || undefined,
+            dueDate: parsed.dueDate ? new Date(parsed.dueDate).toISOString() : undefined,
             courseId: parsed.courseId || undefined,
             priority: 2,
           });
         } else {
-          await createNote({
+          await createNoteOffline({
             content: parsed.content,
             tags: parsed.tags,
             courseId: parsed.courseId || undefined,

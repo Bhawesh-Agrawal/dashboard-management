@@ -33,10 +33,26 @@ export const getSemesterById = cache(async (id: string) => {
   return prisma.semester.findFirst({
     where: { id, ...ownerWhere(userId) },
     include: {
+      gradingConfigs: {
+        where: { courseId: null },
+        orderBy: { minPercent: "desc" },
+      },
+      attendanceMarksConfigs: {
+        where: { courseId: null },
+        orderBy: { minPercent: "desc" },
+      },
       courses: {
         orderBy: { name: "asc" },
         include: {
-          _count: { select: { tasks: true, notes: true, attendanceRecords: true } },
+          _count: {
+            select: {
+              tasks: true,
+              notes: true,
+              attendanceRecords: true,
+              gradingConfigs: true,
+              attendanceMarksConfigs: true,
+            },
+          },
         },
       },
     },

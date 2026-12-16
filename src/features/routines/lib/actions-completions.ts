@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { ownerWhere } from "@/lib/owner-scoping";
 import { completeRoutine, uncompleteRoutine } from "@/features/routines/lib/completions";
+import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
 import { revalidatePath } from "next/cache";
 
 /**
@@ -22,6 +23,7 @@ export async function completeRoutineAction(
 
   try {
     await completeRoutine(routineId);
+    invalidateActivityStreakCache(userId);
     revalidatePath("/routines");
     revalidatePath("/today");
     return { success: true };
@@ -47,6 +49,7 @@ export async function uncompleteRoutineAction(
 
   try {
     await uncompleteRoutine(routineId);
+    invalidateActivityStreakCache(userId);
     revalidatePath("/routines");
     revalidatePath("/today");
     return { success: true };

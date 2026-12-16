@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import type { CalendarEvent } from "@/types";
 import { fetchGoogleCalendarEvents, isGoogleCalendarConnected } from "./google-calendar";
 import { getCurrentUserId } from "@/lib/auth";
+import { ownerWhere } from "@/lib/owner-scoping";
 import { generateOccurrences } from "@/features/attendance/lib/occurrences";
 import { getAcademicEntriesForRange } from "@/features/semesters/lib/calendar-queries";
 import { formatDateOnly, getTodayInTimezone } from "@/lib/timezone";
@@ -20,6 +21,7 @@ export async function getCalendarEvents(startDate: Date, endDate: Date) {
   const [timezone, classSchedules, assessments, tasks, events, googleConnected, calendarEntries] = await Promise.all([
     getUserTimezone(userId),
     prisma.classSchedule.findMany({
+      where: { course: { semester: ownerWhere(userId) } },
       include: {
         course: { select: { id: true, name: true, color: true, code: true, semesterId: true, semester: { select: { startDate: true, endDate: true } } } },
         exceptions: { where: { date: { gte: startDate, lte: endDate } } },
@@ -28,6 +30,7 @@ export async function getCalendarEvents(startDate: Date, endDate: Date) {
     prisma.assessment.findMany({
       where: {
         date: { gte: startDate, lte: endDate },
+        course: { semester: ownerWhere(userId) },
       },
       include: { course: { select: { id: true, name: true, color: true } } },
     }),

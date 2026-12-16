@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { getCurrentUserId } from "@/lib/auth";
+import { ownerWhere } from "@/lib/owner-scoping";
 import { deleteFile as deleteS3File } from "@/lib/s3/actions";
 
 export type FileAttachment = {
@@ -36,15 +37,19 @@ export type CreateFileAttachmentInput = {
 // ─── Upload Context Options (for dropdowns) ────────────────
 
 export async function getUploadContextOptions() {
-  const semesters = await prisma.semester.findMany({
-    orderBy: { startDate: "desc" },
-    select: { id: true, name: true },
-  });
-
-  const courses = await prisma.course.findMany({
-    orderBy: { name: "asc" },
-    select: { id: true, name: true, code: true, semesterId: true },
-  });
+  const userId = await getCurrentUserId();
+  const [semesters, courses] = await Promise.all([
+    prisma.semester.findMany({
+      where: ownerWhere(userId),
+      orderBy: { startDate: "desc" },
+      select: { id: true, name: true },
+    }),
+    prisma.course.findMany({
+      where: { semester: ownerWhere(userId) },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, code: true, semesterId: true },
+    }),
+  ]);
 
   return { semesters, courses };
 }
@@ -57,26 +62,26 @@ export async function createFileAttachment(
   try {
     const userId = await getCurrentUserId();
 
-    // Verify semester exists if provided
-    if (input.semesterId) {
-      const semester = await prisma.semester.findUnique({
-        where: { id: input.semesterId },
-        select: { id: true },
-      });
-      if (!semester) {
-        return { ok: false, error: "Semester not found" };
-      }
-    }
+    const [semester, course] = await Promise.all([
+      input.semesterId
+        ? prisma.semester.findFirst({
+            where: { id: input.semesterId, ...ownerWhere(userId) },
+            select: { id: true },
+          })
+        : Promise.resolve({ id: "skip" }),
+      input.courseId
+        ? prisma.course.findFirst({
+            where: { id: input.courseId, semester: ownerWhere(userId) },
+            select: { id: true },
+          })
+        : Promise.resolve({ id: "skip" }),
+    ]);
 
-    // Verify course exists if provided
-    if (input.courseId) {
-      const course = await prisma.course.findUnique({
-        where: { id: input.courseId },
-        select: { id: true },
-      });
-      if (!course) {
-        return { ok: false, error: "Course not found" };
-      }
+    if (input.semesterId && !semester) {
+      return { ok: false, error: "Semester not found" };
+    }
+    if (input.courseId && !course) {
+      return { ok: false, error: "Course not found" };
     }
 
     const file = await prisma.fileAttachment.create({
@@ -113,8 +118,9 @@ export async function deleteFileAttachment(
   id: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const file = await prisma.fileAttachment.findUnique({
-      where: { id },
+    const userId = await getCurrentUserId();
+    const file = await prisma.fileAttachment.findFirst({
+      where: { id, ...ownerWhere(userId) },
       select: { key: true, courseId: true, semesterId: true },
     });
 
@@ -154,8 +160,9 @@ export async function updateFileAttachment(
   }
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const file = await prisma.fileAttachment.findUnique({
-      where: { id },
+    const userId = await getCurrentUserId();
+    const file = await prisma.fileAttachment.findFirst({
+      where: { id, ...ownerWhere(userId) },
       select: { id: true },
     });
 
@@ -185,7 +192,10 @@ export async function getFileAttachments(filters: {
   tags?: string[];
 }): Promise<{ ok: true; data: FileAttachment[] } | { ok: false; error: string }> {
   try {
-    const where: Record<string, unknown> = {};
+    const userId = await getCurrentUserId();
+    const where: Record<string, unknown> = {
+      ...ownerWhere(userId),
+    };
 
     if (filters.semesterId) where.semesterId = filters.semesterId;
     if (filters.courseId) where.courseId = filters.courseId;

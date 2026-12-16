@@ -49,13 +49,23 @@ export function ReviewDetail({
   metrics: ReviewMetrics;
 }) {
   const [regenerating, setRegenerating] = useState(false);
+  const [regenerateError, setRegenerateError] = useState<string | null>(null);
   const dateRange = `${format(new Date(periodStart), "MMM d, yyyy")} – ${format(new Date(periodEnd), "MMM d, yyyy")}`;
 
   async function handleRegenerate() {
     setRegenerating(true);
-    await generateReviewAction(type);
-    setRegenerating(false);
-    window.location.reload();
+    setRegenerateError(null);
+    const result = await generateReviewAction(type);
+    if (result.ok) {
+      if (result.review.id !== id) {
+        window.location.href = `/reviews/${result.review.id}`;
+      } else {
+        window.location.reload();
+      }
+    } else {
+      setRegenerateError(result.error);
+      setRegenerating(false);
+    }
   }
 
   const showMetrics = hasAnyMetrics(metrics);
@@ -135,6 +145,9 @@ export function ReviewDetail({
           {regenerating ? "Regenerating..." : "Regenerate"}
         </button>
       </div>
+      {regenerateError && (
+        <p className="mt-3 text-xs text-destructive">{regenerateError}</p>
+      )}
     </article>
   );
 }

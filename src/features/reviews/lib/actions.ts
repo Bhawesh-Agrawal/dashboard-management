@@ -36,6 +36,17 @@ export async function getReviews(
       status: { not: "archived" },
       ...(type ? { type } : { type: { not: "daily" } }),
     },
+    select: {
+      id: true,
+      userId: true,
+      type: true,
+      periodStart: true,
+      periodEnd: true,
+      status: true,
+      summary: true,
+      createdAt: true,
+      viewedAt: true,
+    },
     orderBy: { periodEnd: "desc" },
     take: limit + 10,
   });
@@ -183,6 +194,14 @@ export async function generateReviewAction(type: ReviewType) {
       replaceExisting: true,
     });
     revalidatePath("/reviews");
+    revalidatePath(`/reviews/${result.id}`);
+    if (result.failureReason) {
+      return {
+        ok: false as const,
+        error: result.failureReason,
+        review: result,
+      };
+    }
     return { ok: true as const, review: result };
   } catch (err) {
     console.error(`generateReviewAction(${type}) failed:`, err);

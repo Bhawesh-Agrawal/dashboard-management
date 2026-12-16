@@ -1,9 +1,32 @@
 import { describe, it, expect } from "vitest";
 import { db, upgradeV2ToV3 } from "../db";
 
-describe("Dexie version bump and migration (v2 -> v3)", () => {
-  it("has database schema bumped to version 3", () => {
-    expect(db.verno).toBe(3);
+describe("Dexie version bump and migration (v2 -> v3 -> v4 -> v5)", () => {
+  it("has database schema bumped to version 5 with syncMeta, outbox, and read-model tables", () => {
+    expect(db.verno).toBe(5);
+    const expectedStores = [
+      "syncMeta",
+      "outbox",
+      "semesters",
+      "gradingConfigs",
+      "attendanceMarksConfigs",
+      "academicCalendarEntries",
+      "projects",
+      "milestones",
+      "dsaTopics",
+      "dsaProblems",
+      "dsaSettings",
+      "focusSessions",
+      "focusSettings",
+      "dailyBriefs",
+      "trips",
+      "tripSegments",
+      "userPrefs",
+      "googleCalendarEvents",
+    ];
+    for (const storeName of expectedStores) {
+      expect(db.tables.find((t) => t.name === storeName)).toBeDefined();
+    }
   });
 
   it("verifies routines table schema in v3 does not index identityId", () => {

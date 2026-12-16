@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   buildDedupKey,
   dispatchNotifications,
+  resolvePushDeliveryPolicy,
   type NotificationCandidate,
 } from "../engine";
 
@@ -370,5 +371,47 @@ describe("Notification Engine (dispatchNotifications)", () => {
     const second = await dispatchNotifications([candidate], { now, sendPush });
     expect(second.sent).toBe(0);
     expect(second.skippedDedup).toBe(1);
+  });
+
+  it("sends time-sensitive reminders with high urgency, bounded TTL, and expiresAt in payload", async () => {
+    const sendPush = vi.fn().mockResolvedValue(undefined);
+    const now = new Date("2026-12-05T14:20:00.000Z"); // 20:05 NPT
+    const eventStart = new Date("2026-12-05T14:35:00.000Z"); // 20:20 NPT
+
+    const candidate: NotificationCandidate = {
+      userId: "u1",
+      type: "calendar_event",
+      entityId: "ev-cf",
+      occurrenceDate: "2026-12-05",
+      scheduledFor: eventStart,
+      dedupKey: buildDedupKey("calendar_event", "ev-cf", "2026-12-05"),
+      title: "Codeforces Round 1139 (Div. 2)",
+      body: "Starts at 8:20 PM · codeforces.com",
+      url: "/calendar",
+    };
+
+    const res = await dispatchNotifications([candidate], { now, sendPush });
+    expect(res.sent).toBe(1);
+
+    const [_, payloadStr, pushOptions] = sendPush.mock.calls[0];
+    expect(pushOptions).toEqual({
+      TTL: 25 * 60, // 15m until start + 10m grace
+      urgency: "high",
+    });
+
+    const parsedPayload = JSON.parse(payloadStr as string);
+    expect(parsedPayload.expiresAt).toBe(eventStart.getTime() + 10 * 60_000);
+    expect(parsedPayload.data.expiresAt).toBe(eventStart.getTime() + 10 * 60_000);
+
+    const briefPolicy = resolvePushDeliveryPolicy(
+      {
+        ...candidate,
+        type: "morning_brief",
+        scheduledFor: now,
+      },
+      now
+    );
+    expect(briefPolicy.urgency).toBe("normal");
+    expect(briefPolicy.ttlSeconds).toBe(3 * 3600);
   });
 });

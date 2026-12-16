@@ -6,7 +6,7 @@ import {
   computeCGPA,
   computeAttendancePercent,
 } from "@/features/assessments/lib/calculations";
-import { computeCourseGrade } from "@/features/assessments/lib/queries";
+import { computeCoursesGradesBatch } from "@/features/assessments/lib/queries";
 import { getRoutinesWithStreaks } from "@/features/routines/lib/completions";
 import { computeProjectProgress } from "@/features/projects/lib/utils";
 import { computeActivityStreak } from "@/features/routines/lib/streaks";
@@ -112,7 +112,7 @@ async function _getDashboardData(userId: string): Promise<DashboardData> {
       select: { id: true, name: true, specificTime: true },
     }),
     // Activity streak (last 180 days)
-    computeActivityStreak(180),
+    computeActivityStreak(180, userId),
     // Active projects
     prisma.project.findMany({
       where: { status: { notIn: ["completed", "archived"] } },
@@ -278,35 +278,25 @@ async function _getDashboardData(userId: string): Promise<DashboardData> {
 
   if (allSemesters.length > 0) {
     const semesterIds = allSemesters.map((s) => s.id);
-    
+
     const allCourses = await prisma.course.findMany({
       where: { semesterId: { in: semesterIds } },
     });
-    
-    const courseIds = allCourses.map((c) => c.id);
-    const [allAssessments, allAttendance] = await Promise.all([
-      prisma.assessment.findMany({ where: { courseId: { in: courseIds } } }),
-      prisma.attendanceRecord.findMany({ where: { courseId: { in: courseIds } } }),
-    ]);
 
-    const semData = await Promise.all(
-      allSemesters.map(async (sem) => {
-        const semCourses = allCourses.filter((c) => c.semesterId === sem.id);
-        const totalCredits = semCourses.reduce((sum, c) => sum + c.credits, 0);
+    const gradesByCourseId = await computeCoursesGradesBatch(allCourses);
+    const semData = allSemesters.map((sem) => {
+      const semCourses = allCourses.filter((c) => c.semesterId === sem.id);
+      const totalCredits = semCourses.reduce((sum, c) => sum + c.credits, 0);
 
-        if (semCourses.length === 0) {
-          return { sgpa: null, totalCredits: 0 };
-        }
+      if (semCourses.length === 0) {
+        return { sgpa: null, totalCredits: 0 };
+      }
 
-        const grades = await Promise.all(
-          semCourses.map((course) => computeCourseGrade(course, {
-            assessments: allAssessments.filter(a => a.courseId === course.id),
-            attendanceRecords: allAttendance.filter(a => a.courseId === course.id)
-          }))
-        );
-        return { sgpa: computeSGPA(grades), totalCredits };
-      })
-    );
+      const grades = semCourses.map(
+        (course) => gradesByCourseId.get(course.id) ?? { credits: course.credits, gradePoint: null }
+      );
+      return { sgpa: computeSGPA(grades), totalCredits };
+    });
 
     const completedSems = semData.filter((s) => s.sgpa !== null && s.totalCredits > 0);
 

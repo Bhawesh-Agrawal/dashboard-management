@@ -47,8 +47,10 @@ export async function traverseGraph(options: TraverseOptions): Promise<GraphResu
 
     visited.add(nodeKey);
 
-    // Fetch the entity
-    const entity = await fetchEntity(entityType, entityId, userId);
+    const [entity, connections] = await Promise.all([
+      fetchEntity(entityType, entityId, userId),
+      getConnections(entityType, entityId, userId),
+    ]);
     if (!entity) return;
 
     // Add node if it passes the filter
@@ -56,9 +58,7 @@ export async function traverseGraph(options: TraverseOptions): Promise<GraphResu
       nodes.push({ id: entityId, type: entityType, data: entity });
     }
 
-    // Get connected entities for this node type
-    const connections = await getConnections(entityType, entityId, userId);
-
+    const nextHops: Array<Promise<void>> = [];
     for (const conn of connections) {
       const targetKey = `${conn.type}:${conn.id}`;
       if (!visited.has(targetKey)) {
@@ -67,9 +67,11 @@ export async function traverseGraph(options: TraverseOptions): Promise<GraphResu
           target: conn.id,
           relation: conn.relation,
         });
-        // Recurse to next hop
-        await hop(conn.type, conn.id, currentHop + 1);
+        nextHops.push(hop(conn.type, conn.id, currentHop + 1));
       }
+    }
+    if (nextHops.length > 0) {
+      await Promise.all(nextHops);
     }
   }
 
@@ -374,115 +376,91 @@ export async function searchEntitiesForContext(
   const results: GraphResult = { nodes: [], edges: [] };
   const userId = await getCurrentUserId();
 
-  // Search courses by name or code
-  const courses = await prisma.course.findMany({
-    where: {
-      AND: [
-        { semester: ownerWhere(userId) },
-        {
-          OR: [
-            { name: { contains: query, mode: "insensitive" } },
-            { code: { contains: query, mode: "insensitive" } },
-          ],
-        },
-      ],
-    },
-    take: 3,
-  });
+  const [courses, tasks, notes, routines, projects, openTasks] = await Promise.all([
+    prisma.course.findMany({
+      where: {
+        AND: [
+          { semester: ownerWhere(userId) },
+          {
+            OR: [
+              { name: { contains: query, mode: "insensitive" } },
+              { code: { contains: query, mode: "insensitive" } },
+            ],
+          },
+        ],
+      },
+      take: 3,
+    }),
+    prisma.task.findMany({
+      where: {
+        AND: [
+          { OR: [{ userId }, { userId: null }] },
+          {
+            OR: [
+              { title: { contains: query, mode: "insensitive" } },
+              { notes: { contains: query, mode: "insensitive" } },
+            ],
+          },
+        ],
+      },
+      take: 5,
+    }),
+    prisma.note.findMany({
+      where: {
+        AND: [
+          ownerWhere(userId),
+          { content: { contains: query, mode: "insensitive" } },
+        ],
+      },
+      select: { id: true, title: true, content: true, courseId: true, tags: true },
+      take: 5,
+    }),
+    prisma.routine.findMany({
+      where: {
+        AND: [
+          ownerWhere(userId),
+          { name: { contains: query, mode: "insensitive" } },
+        ],
+      },
+      take: 3,
+    }),
+    prisma.project.findMany({
+      where: {
+        AND: [
+          { domain: ownerWhere(userId) },
+          { name: { contains: query, mode: "insensitive" } },
+        ],
+      },
+      take: 3,
+    }),
+    prisma.task.findMany({
+      where: { status: "open", OR: [{ userId }, { userId: null }] },
+      take: 10,
+      orderBy: [{ priority: "asc" }, { dueDate: "asc" }],
+    }),
+  ]);
 
-  for (const course of courses) {
-    const ctx = await getCourseGraphContext(course.id);
+  const traversedContexts = await Promise.all([
+    ...courses.map((course) => getCourseGraphContext(course.id)),
+    ...tasks.map((task) =>
+      traverseGraph({ sourceType: "task", sourceId: task.id, maxHops: 1 })
+    ),
+    ...notes.map((note) =>
+      traverseGraph({ sourceType: "note", sourceId: note.id, maxHops: 1 })
+    ),
+    ...projects.map((project) =>
+      traverseGraph({ sourceType: "project", sourceId: project.id, maxHops: 1 })
+    ),
+  ]);
+  for (const ctx of traversedContexts) {
     mergeGraphResults(results, ctx);
   }
-
-  // Search tasks by title (include unlinked tasks)
-  const tasks = await prisma.task.findMany({
-    where: {
-      AND: [
-        { OR: [{ userId }, { userId: null }] },
-        {
-          OR: [
-            { title: { contains: query, mode: "insensitive" } },
-            { notes: { contains: query, mode: "insensitive" } },
-          ],
-        },
-      ],
-    },
-    take: 5,
-  });
-
-  for (const task of tasks) {
-    const ctx = await traverseGraph({
-      sourceType: "task",
-      sourceId: task.id,
-      maxHops: 1,
-    });
-    mergeGraphResults(results, ctx);
-  }
-
-  // Search notes by content
-  const notes = await prisma.note.findMany({
-    where: {
-      AND: [
-        ownerWhere(userId),
-        { content: { contains: query, mode: "insensitive" } },
-      ],
-    },
-    take: 5,
-  });
-
-  for (const note of notes) {
-    const ctx = await traverseGraph({
-      sourceType: "note",
-      sourceId: note.id,
-      maxHops: 1,
-    });
-    mergeGraphResults(results, ctx);
-  }
-
-  // Search routines by name
-  const routines = await prisma.routine.findMany({
-    where: {
-      AND: [
-        ownerWhere(userId),
-        { name: { contains: query, mode: "insensitive" } },
-      ],
-    },
-    take: 3,
-  });
 
   for (const routine of routines) {
     if (!results.nodes.some((n) => n.id === routine.id && n.type === "routine")) {
       results.nodes.push({ id: routine.id, type: "routine", data: routine });
     }
   }
-
-  // Search projects by name
-  const projects = await prisma.project.findMany({
-    where: {
-      AND: [
-        { domain: ownerWhere(userId) },
-        { name: { contains: query, mode: "insensitive" } },
-      ],
-    },
-    take: 3,
-  });
-
-  for (const project of projects) {
-    const ctx = await traverseGraph({
-      sourceType: "project",
-      sourceId: project.id,
-      maxHops: 1,
-    });
-    mergeGraphResults(results, ctx);
-  }
-
-  // Add global context: all open tasks (if not already included)
-  const openTasks = await prisma.task.findMany({
-    where: { status: "open", OR: [{ userId }, { userId: null }] },
-    take: 10,
-    orderBy: [{ priority: "asc" }, { dueDate: "asc" }],
-  });
 
   for (const task of openTasks) {
     if (!results.nodes.some((n) => n.id === task.id && n.type === "task")) {

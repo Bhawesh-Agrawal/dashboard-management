@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireWidgetAuth } from "@/features/widget/lib/middleware";
 import { prisma } from "@/lib/prisma";
+import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
 
 function normalizeDate(date: Date): Date {
   const d = new Date(date);
@@ -30,6 +31,8 @@ export async function POST(
     create: { routineId: id, date: today },
     update: { completedAt: new Date() },
   });
+
+  invalidateActivityStreakCache(auth.userId ?? undefined);
 
   return NextResponse.json({ id, done: true });
 }

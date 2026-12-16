@@ -141,44 +141,74 @@ export async function generateSemanticLinks(
   });
 
   const SIMILARITY_THRESHOLD = 0.6;
-  let created = 0;
-  let updated = 0;
+  const matchedPairs: Array<{ targetId: string; similarity: number }> = [];
 
   for (const otherNote of otherNotes) {
     const otherKeywords = extractKeywords(otherNote.content);
     const similarity = calculateSimilarity(targetKeywords, otherKeywords);
+    if (similarity >= SIMILARITY_THRESHOLD) {
+      matchedPairs.push({ targetId: otherNote.id, similarity });
+    }
+  }
 
-      if (similarity >= SIMILARITY_THRESHOLD) {
-        // Upsert the link (create or update strength)
-      const existingLink = await prisma.noteLink.findUnique({
-        where: {
-          sourceId_targetId: {
-            sourceId: noteId,
-            targetId: otherNote.id,
-          },
-        },
-      });
+  let created = 0;
+  let updated = 0;
 
+  if (matchedPairs.length > 0) {
+    const existingLinks = await prisma.noteLink.findMany({
+      where: {
+        sourceId: noteId,
+        targetId: { in: matchedPairs.map((m) => m.targetId) },
+      },
+      select: { id: true, targetId: true, linkType: true },
+    });
+
+    const existingByTarget = new Map(
+      existingLinks.map((link) => [link.targetId, link])
+    );
+
+    const toCreate: Array<{
+      sourceId: string;
+      targetId: string;
+      strength: number;
+      linkType: string;
+    }> = [];
+    const toUpdate: Array<{ id: string; strength: number }> = [];
+
+    for (const match of matchedPairs) {
+      const existingLink = existingByTarget.get(match.targetId);
       if (existingLink) {
-        // Only update if this is a semantic link (don't override explicit links)
         if (existingLink.linkType === "semantic") {
-          await prisma.noteLink.update({
-            where: { id: existingLink.id },
-            data: { strength: similarity },
-          });
-          updated++;
+          toUpdate.push({ id: existingLink.id, strength: match.similarity });
         }
       } else {
-        await prisma.noteLink.create({
-          data: {
-            sourceId: noteId,
-            targetId: otherNote.id,
-            strength: similarity,
-            linkType: "semantic",
-          },
+        toCreate.push({
+          sourceId: noteId,
+          targetId: match.targetId,
+          strength: match.similarity,
+          linkType: "semantic",
         });
-        created++;
       }
+    }
+
+    if (toCreate.length > 0) {
+      const res = await prisma.noteLink.createMany({
+        data: toCreate,
+        skipDuplicates: true,
+      });
+      created = res.count;
+    }
+
+    if (toUpdate.length > 0) {
+      await Promise.all(
+        toUpdate.map((item) =>
+          prisma.noteLink.update({
+            where: { id: item.id },
+            data: { strength: item.strength },
+          })
+        )
+      );
+      updated = toUpdate.length;
     }
   }
 
@@ -212,33 +242,32 @@ export async function getRelatedNotes(
   });
   if (!ownedSource) return [];
 
-  // Fetch outgoing links
-  const outgoingLinks = await prisma.noteLink.findMany({
-    where: { sourceId: noteId, target: ownerFilter },
+  const noteQueryArgs = {
+    omit: { extractedText: true, embedHtml: true },
     include: {
-      target: {
-        include: {
-          course: { select: { id: true, name: true, color: true } },
-        },
-      },
+      course: { select: { id: true, name: true, color: true } },
     },
-    orderBy: { strength: "desc" },
-    take: limit,
-  });
+  } as const;
 
-  // Fetch incoming links
-  const incomingLinks = await prisma.noteLink.findMany({
-    where: { targetId: noteId, source: ownerFilter },
-    include: {
-      source: {
-        include: {
-          course: { select: { id: true, name: true, color: true } },
-        },
+  // Fetch outgoing & incoming links in parallel
+  const [outgoingLinks, incomingLinks] = await Promise.all([
+    prisma.noteLink.findMany({
+      where: { sourceId: noteId, target: ownerFilter },
+      include: {
+        target: noteQueryArgs,
       },
-    },
-    orderBy: { strength: "desc" },
-    take: limit,
-  });
+      orderBy: { strength: "desc" },
+      take: limit,
+    }),
+    prisma.noteLink.findMany({
+      where: { targetId: noteId, source: ownerFilter },
+      include: {
+        source: noteQueryArgs,
+      },
+      orderBy: { strength: "desc" },
+      take: limit,
+    }),
+  ]);
 
   // Combine and deduplicate
   const noteMap = new Map<string, NoteWithScore>();
@@ -248,6 +277,8 @@ export async function getRelatedNotes(
       const content = link.target.content;
       noteMap.set(link.targetId, {
         ...link.target,
+        extractedText: null,
+        embedHtml: null,
         score: link.strength,
         linkType: link.linkType,
         contextSnippet: content.slice(0, 100) + (content.length > 100 ? "..." : ""),
@@ -260,6 +291,8 @@ export async function getRelatedNotes(
       const content = link.source.content;
       noteMap.set(link.sourceId, {
         ...link.source,
+        extractedText: null,
+        embedHtml: null,
         score: link.strength,
         linkType: link.linkType,
         contextSnippet: content.slice(0, 100) + (content.length > 100 ? "..." : ""),
@@ -342,6 +375,13 @@ export async function regenerateAllLinks(
   const SIMILARITY_THRESHOLD = 0.6;
   let totalLinks = 0;
 
+  const linksToCreate: Array<{
+    sourceId: string;
+    targetId: string;
+    strength: number;
+    linkType: string;
+  }> = [];
+
   // Compare all note pairs
   for (let i = 0; i < noteKeywords.length; i++) {
     for (let j = i + 1; j < noteKeywords.length; j++) {
@@ -351,27 +391,31 @@ export async function regenerateAllLinks(
       );
 
       if (similarity >= SIMILARITY_THRESHOLD) {
-        // Create link in both directions for bidirectional similarity
-        await prisma.noteLink.createMany({
-          data: [
-            {
-              sourceId: noteKeywords[i].id,
-              targetId: noteKeywords[j].id,
-              strength: similarity,
-              linkType: "semantic",
-            },
-            {
-              sourceId: noteKeywords[j].id,
-              targetId: noteKeywords[i].id,
-              strength: similarity,
-              linkType: "semantic",
-            },
-          ],
-          skipDuplicates: true,
-        });
-        totalLinks += 2;
+        linksToCreate.push(
+          {
+            sourceId: noteKeywords[i].id,
+            targetId: noteKeywords[j].id,
+            strength: similarity,
+            linkType: "semantic",
+          },
+          {
+            sourceId: noteKeywords[j].id,
+            targetId: noteKeywords[i].id,
+            strength: similarity,
+            linkType: "semantic",
+          }
+        );
       }
     }
+  }
+
+  const CHUNK_SIZE = 1000;
+  for (let i = 0; i < linksToCreate.length; i += CHUNK_SIZE) {
+    const res = await prisma.noteLink.createMany({
+      data: linksToCreate.slice(i, i + CHUNK_SIZE),
+      skipDuplicates: true,
+    });
+    totalLinks += res.count;
   }
 
   return { totalLinks };
@@ -385,10 +429,14 @@ export async function getNoteGraphData(
   userId: string,
   limit: number = 100
 ): Promise<NoteGraphData> {
-  // Fetch notes with their link counts
+  // Fetch notes with their link counts (exclude heavy extractedText/embedHtml)
   const notes = await prisma.note.findMany({
     where: { userId },
-    include: {
+    select: {
+      id: true,
+      content: true,
+      lastReviewedAt: true,
+      createdAt: true,
       course: { select: { id: true, name: true, color: true } },
       _count: {
         select: {

@@ -11,8 +11,14 @@ import {
 import type { ConnectedGoogleAccountInfo } from "@/features/calendar/lib/google-calendar";
 import { Calendar, Plus, RefreshCw, Trash2, Loader2, Check } from "lucide-react";
 
-export function GoogleCalendarSettings() {
-  const [accounts, setAccounts] = useState<ConnectedGoogleAccountInfo[] | null>(null);
+export function GoogleCalendarSettings({
+  initialAccounts,
+}: {
+  initialAccounts?: ConnectedGoogleAccountInfo[];
+}) {
+  const [accounts, setAccounts] = useState<ConnectedGoogleAccountInfo[] | null>(
+    initialAccounts ?? null
+  );
   const [pending, startTransition] = useTransition();
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
 
@@ -22,8 +28,11 @@ export function GoogleCalendarSettings() {
   }, []);
 
   useEffect(() => {
-    loadAccounts();
-  }, [loadAccounts]);
+    if (initialAccounts !== undefined) return;
+    queueMicrotask(() => {
+      void loadAccounts();
+    });
+  }, [initialAccounts, loadAccounts]);
 
   async function handleAddAccount() {
     startTransition(async () => {

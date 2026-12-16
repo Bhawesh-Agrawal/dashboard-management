@@ -244,40 +244,42 @@ async function syncSubscriptionsForAccount(
 
   try {
     const response = await calendar.calendarList.list({ maxResults: 100 });
-    const items = response.data.items || [];
+    const items = (response.data.items || []).filter((cal) => Boolean(cal.id));
 
-    for (const cal of items) {
-      if (!cal.id) continue;
-      const summary = cal.summaryOverride || cal.summary || "Untitled Calendar";
-      const isPrimary = cal.primary ?? false;
-      const isBirthday = isBirthdaysCalendar(cal.id, summary);
-      const color = cal.backgroundColor || null;
+    await Promise.all(
+      items.map((cal) => {
+        const calendarId = cal.id as string;
+        const summary = cal.summaryOverride || cal.summary || "Untitled Calendar";
+        const isPrimary = cal.primary ?? false;
+        const isBirthday = isBirthdaysCalendar(calendarId, summary);
+        const color = cal.backgroundColor || null;
 
-      await prisma.googleCalendarSubscription.upsert({
-        where: {
-          accountId_calendarId: {
-            accountId: account.id,
-            calendarId: cal.id,
+        return prisma.googleCalendarSubscription.upsert({
+          where: {
+            accountId_calendarId: {
+              accountId: account.id,
+              calendarId,
+            },
           },
-        },
-        create: {
-          userId: account.userId,
-          accountId: account.id,
-          calendarId: cal.id,
-          summary,
-          color,
-          isPrimary,
-          isBirthday,
-          enabled: isPrimary || isBirthday,
-        },
-        update: {
-          summary,
-          color,
-          isPrimary,
-          isBirthday,
-        },
-      });
-    }
+          create: {
+            userId: account.userId,
+            accountId: account.id,
+            calendarId,
+            summary,
+            color,
+            isPrimary,
+            isBirthday,
+            enabled: isPrimary || isBirthday,
+          },
+          update: {
+            summary,
+            color,
+            isPrimary,
+            isBirthday,
+          },
+        });
+      })
+    );
   } catch (error) {
     console.error(`Failed to sync calendars for account ${account.id}:`, error);
   }

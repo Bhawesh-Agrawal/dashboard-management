@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { completeRoutineAction, uncompleteRoutineAction } from "@/features/routines/lib/actions-completions";
-import { db } from "@/lib/sync/db";
+import { toggleRoutineCompletionOffline } from "@/lib/sync/hooks";
 import type { RoutineWithStreak } from "@/features/routines/types";
 import { Check, Flame } from "lucide-react";
 import { EditRoutineDialog } from "./edit-routine-dialog";
@@ -37,8 +36,6 @@ export function RoutineList({ routines }: { routines: RoutineWithStreak[] }) {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       const todayStr = today.toISOString().split("T")[0];
-      const nowStr = new Date().toISOString();
-      const completionId = `${routine.id}_${todayStr}`;
 
       // Optimistic update
       setOptimisticRoutines((prev) =>
@@ -49,35 +46,15 @@ export function RoutineList({ routines }: { routines: RoutineWithStreak[] }) {
         )
       );
 
-      // Write to local Dexie immediately (local-first)
+      // Write to local Dexie + enqueue durable outbox mutation for background batch push
       try {
-        if (nowCompleted) {
-          await db.routineCompletions.put({
-            id: completionId,
-            routineId: routine.id,
-            date: todayStr,
-            completedAt: nowStr,
-          });
-        } else {
-          await db.routineCompletions
-            .where("routineId")
-            .equals(routine.id)
-            .and((c) => c.date === todayStr)
-            .delete();
-        }
+        await toggleRoutineCompletionOffline({
+          routineId: routine.id,
+          dateStr: todayStr,
+          completed: nowCompleted,
+        });
       } catch {
-        // Dexie write failed — still proceed with server sync
-      }
-
-      // Sync to server in background
-      try {
-        if (nowCompleted) {
-          await completeRoutineAction(routine.id);
-        } else {
-          await uncompleteRoutineAction(routine.id);
-        }
-      } catch {
-        // Server sync failed — local Dexie still has the data
+        // Optimistic UI remains resilient even if storage fails
       }
     });
   }

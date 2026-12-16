@@ -105,8 +105,7 @@ export async function saveTripAction(rawPayload: SaveTripPayload): Promise<{
       },
     });
 
-    for (let i = 0; i < payload.segments.length; i++) {
-      const seg = payload.segments[i];
+    const preparedSegments = payload.segments.map((seg, i) => {
       const originCode = seg.originCode.trim().toUpperCase();
       const destCode = seg.destinationCode.trim().toUpperCase();
       const originAp = originCode ? lookupAirport(originCode) : null;
@@ -133,47 +132,6 @@ export async function saveTripAction(rawPayload: SaveTripPayload): Promise<{
         arriveAt = new Date(departAt.getTime() + 2 * 60 * 60_000);
       }
 
-      const calEvent = await tx.event.create({
-        data: {
-          userId,
-          title: buildEventTitle(seg),
-          dateTime: departAt,
-          endTime: arriveAt,
-          location:
-            originAp?.name || seg.originCity.trim() || originCode || null,
-          notes: seg.originTerminal.trim()
-            ? `Terminal ${seg.originTerminal.trim()}`
-            : null,
-          eventType: "general",
-          isTravel: true,
-        },
-      });
-
-      await tx.tripSegment.create({
-        data: {
-          tripId: createdTrip.id,
-          userId,
-          order: i,
-          carrier: seg.carrier.trim(),
-          number: seg.flightOrTrainNumber.trim(),
-          originCode,
-          originName: originAp?.name || seg.originCity.trim() || originCode,
-          originCity: seg.originCity.trim() || originAp?.city || originCode,
-          destCode,
-          destName: destAp?.name || seg.destinationCity.trim() || destCode,
-          destCity: seg.destinationCity.trim() || destAp?.city || destCode,
-          departAt,
-          arriveAt,
-          departTz,
-          arriveTz,
-          terminalDep: seg.originTerminal.trim() || null,
-          terminalArr: seg.destinationTerminal.trim() || null,
-          seat: seg.seat.trim() || null,
-          cabin: seg.cabinOrClass.trim() || null,
-          calendarEventId: calEvent.id,
-        },
-      });
-
       const bufferMin =
         seg.mode === "flight"
           ? airportBufferMin + travelToAirportMin
@@ -188,7 +146,62 @@ export async function saveTripAction(rawPayload: SaveTripPayload): Promise<{
           ? new Date(departAt.getTime() - bufferMin * 60_000).toISOString()
           : null,
       });
-    }
+
+      return {
+        seg,
+        order: i,
+        originCode,
+        destCode,
+        originAp,
+        destAp,
+        departAt,
+        arriveAt,
+        departTz,
+        arriveTz,
+      };
+    });
+
+    const createdEvents = await tx.event.createManyAndReturn({
+      data: preparedSegments.map((item) => ({
+        userId,
+        title: buildEventTitle(item.seg),
+        dateTime: item.departAt,
+        endTime: item.arriveAt,
+        location:
+          item.originAp?.name || item.seg.originCity.trim() || item.originCode || null,
+        notes: item.seg.originTerminal.trim()
+          ? `Terminal ${item.seg.originTerminal.trim()}`
+          : null,
+        eventType: "general",
+        isTravel: true,
+      })),
+      select: { id: true },
+    });
+
+    await tx.tripSegment.createMany({
+      data: preparedSegments.map((item, idx) => ({
+        tripId: createdTrip.id,
+        userId,
+        order: item.order,
+        carrier: item.seg.carrier.trim(),
+        number: item.seg.flightOrTrainNumber.trim(),
+        originCode: item.originCode,
+        originName: item.originAp?.name || item.seg.originCity.trim() || item.originCode,
+        originCity: item.seg.originCity.trim() || item.originAp?.city || item.originCode,
+        destCode: item.destCode,
+        destName: item.destAp?.name || item.seg.destinationCity.trim() || item.destCode,
+        destCity: item.seg.destinationCity.trim() || item.destAp?.city || item.destCode,
+        departAt: item.departAt,
+        arriveAt: item.arriveAt,
+        departTz: item.departTz,
+        arriveTz: item.arriveTz,
+        terminalDep: item.seg.originTerminal.trim() || null,
+        terminalArr: item.seg.destinationTerminal.trim() || null,
+        seat: item.seg.seat.trim() || null,
+        cabin: item.seg.cabinOrClass.trim() || null,
+        calendarEventId: createdEvents[idx]?.id ?? null,
+      })),
+    });
 
     if (payload.fileId) {
       await tx.tripFile.updateMany({
@@ -241,21 +254,23 @@ export async function updateTripAction(
       },
     });
 
-    if (patch.segmentUpdates) {
-      for (const seg of patch.segmentUpdates) {
-        await tx.tripSegment.updateMany({
-          where: { id: seg.id, tripId, userId },
-          data: {
-            ...(seg.seat !== undefined ? { seat: seg.seat?.trim() || null } : {}),
-            ...(seg.gateDep !== undefined
-              ? { gateDep: seg.gateDep?.trim() || null }
-              : {}),
-            ...(seg.terminalDep !== undefined
-              ? { terminalDep: seg.terminalDep?.trim() || null }
-              : {}),
-          },
-        });
-      }
+    if (patch.segmentUpdates && patch.segmentUpdates.length > 0) {
+      await Promise.all(
+        patch.segmentUpdates.map((seg) =>
+          tx.tripSegment.updateMany({
+            where: { id: seg.id, tripId, userId },
+            data: {
+              ...(seg.seat !== undefined ? { seat: seg.seat?.trim() || null } : {}),
+              ...(seg.gateDep !== undefined
+                ? { gateDep: seg.gateDep?.trim() || null }
+                : {}),
+              ...(seg.terminalDep !== undefined
+                ? { terminalDep: seg.terminalDep?.trim() || null }
+                : {}),
+            },
+          })
+        )
+      );
     }
   });
 

@@ -219,6 +219,13 @@ export async function convertMeetingActionItemsToTasks(
     const createdTaskIds: string[] = [];
     const updatedItems = [...meta.actionItems];
 
+    const indicesToCreate: Array<{
+      index: number;
+      title: string;
+      notes: string;
+      dueDate: Date | null;
+    }> = [];
+
     for (let i = 0; i < updatedItems.length; i++) {
       if (targetSet && !targetSet.has(i)) continue;
       const item = updatedItems[i];
@@ -230,19 +237,51 @@ export async function convertMeetingActionItemsToTasks(
         if (!Number.isNaN(d.getTime())) dueDate = d;
       }
 
-      const task = await prisma.task.create({
-        data: {
-          userId,
-          title: item.text,
-          notes: `From ${note.title || `Meeting (${meta.date})`}${item.owner ? ` • Owner: ${item.owner}` : ""}`,
-          dueDate,
-          priority: 2,
-        },
-        select: { id: true },
+      indicesToCreate.push({
+        index: i,
+        title: item.text,
+        notes: `From ${note.title || `Meeting (${meta.date})`}${item.owner ? ` • Owner: ${item.owner}` : ""}`,
+        dueDate,
       });
+    }
 
-      createdTaskIds.push(task.id);
-      updatedItems[i] = { ...item, taskId: task.id };
+    if (indicesToCreate.length > 0) {
+      const createdTasks =
+        typeof prisma.task.createManyAndReturn === "function"
+          ? await prisma.task.createManyAndReturn({
+              data: indicesToCreate.map((entry) => ({
+                userId,
+                title: entry.title,
+                notes: entry.notes,
+                dueDate: entry.dueDate,
+                priority: 2,
+              })),
+              select: { id: true },
+            })
+          : await Promise.all(
+              indicesToCreate.map((entry) =>
+                prisma.task.create({
+                  data: {
+                    userId,
+                    title: entry.title,
+                    notes: entry.notes,
+                    dueDate: entry.dueDate,
+                    priority: 2,
+                  },
+                  select: { id: true },
+                })
+              )
+            );
+
+      for (let k = 0; k < indicesToCreate.length; k++) {
+        const taskId = createdTasks[k]?.id;
+        if (!taskId) continue;
+        createdTaskIds.push(taskId);
+        updatedItems[indicesToCreate[k].index] = {
+          ...updatedItems[indicesToCreate[k].index],
+          taskId,
+        };
+      }
     }
 
     const nextMeta: MeetingMeta = { ...meta, actionItems: updatedItems };

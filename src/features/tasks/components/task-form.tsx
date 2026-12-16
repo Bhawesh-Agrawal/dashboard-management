@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { createTask } from "@/features/tasks/lib/actions";
+import { useCreateTask } from "@/lib/sync/hooks";
 import {
   Dialog,
   DialogContent,
@@ -30,16 +30,17 @@ export function CreateTaskDialog({
   const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
   const setOpen = controlledOnOpenChange || setInternalOpen;
   const [loading, setLoading] = useState(false);
+  const createTaskOffline = useCreateTask();
 
   async function handleSubmit(data: TaskFormData) {
     setLoading(true);
-    await createTask({
+    await createTaskOffline({
       title: data.title,
       notes: data.notes,
-      dueDate: data.dueDate,
+      dueDate: data.dueDate ? new Date(data.dueDate).toISOString() : undefined,
       priority: data.priority,
-      courseId: data.courseId,
-      projectId: data.projectId,
+      courseId: data.courseId || undefined,
+      projectId: data.projectId || undefined,
       estimatedDuration: data.estimatedDuration,
     });
     setLoading(false);

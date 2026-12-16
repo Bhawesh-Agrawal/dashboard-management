@@ -14,7 +14,20 @@ import {
   setTicketAiEnabledAction,
 } from "@/features/tickets/lib/consent-actions";
 
-export function AIProviderSettings() {
+export interface AIProviderSettingsInitialData {
+  assistantEnabled: boolean;
+  assistantDsaAccess: boolean;
+  aiDailyTokenCap: number;
+  requestsToday: number;
+  tokensToday: number;
+  ticketAiEnabled: boolean;
+}
+
+export function AIProviderSettings({
+  initialData,
+}: {
+  initialData?: AIProviderSettingsInitialData;
+}) {
   const [status, setStatus] = useState<{
     configured: boolean;
     available: boolean;
@@ -22,14 +35,24 @@ export function AIProviderSettings() {
   } | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const [assistantEnabled, setAssistantEnabled] = useState(true);
-  const [assistantDsaAccess, setAssistantDsaAccess] = useState(false);
-  const [ticketAiEnabled, setTicketAiEnabled] = useState(false);
-  const [dailyCap, setDailyCap] = useState(200000);
-  const [usageToday, setUsageToday] = useState({ requestsToday: 0, tokensToday: 0 });
+  const [assistantEnabled, setAssistantEnabled] = useState(
+    initialData?.assistantEnabled ?? true
+  );
+  const [assistantDsaAccess, setAssistantDsaAccess] = useState(
+    initialData?.assistantDsaAccess ?? false
+  );
+  const [ticketAiEnabled, setTicketAiEnabled] = useState(
+    initialData?.ticketAiEnabled ?? false
+  );
+  const [dailyCap, setDailyCap] = useState(initialData?.aiDailyTokenCap ?? 200000);
+  const [usageToday, setUsageToday] = useState({
+    requestsToday: initialData?.requestsToday ?? 0,
+    tokensToday: initialData?.tokensToday ?? 0,
+  });
   const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
+    if (initialData) return;
     void getAiSettingsAction()
       .then((res) => {
         setAssistantEnabled(res.prefs.assistantEnabled);
@@ -46,7 +69,7 @@ export function AIProviderSettings() {
         setTicketAiEnabled(res.ticketAiEnabled);
       })
       .catch(() => {});
-  }, []);
+  }, [initialData]);
 
   function handleTest() {
     startTransition(async () => {

@@ -4,8 +4,6 @@ import Link from "next/link";
 import { getNavItems } from "@/config/navigation";
 import { SyncStatusIndicator } from "@/components/layout/sync-status-indicator";
 
-export const revalidate = 0;
-
 // Group items by group, in display order
 const moreItems = getNavItems("more");
 

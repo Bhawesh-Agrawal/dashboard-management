@@ -213,51 +213,72 @@ export async function bulkMarkAttendance(
     throw new UnauthorizedError("Course not found or unauthorized");
   }
 
-  for (const occ of occurrences) {
-    const dateStr = occ.date ? formatDateOnly(occ.date) : getTodayInTimezone(timezone, getNow());
-    const dateObj = parseDateOnly(dateStr);
-    const dbStatus: AttendanceStatus = occ.status === "unmarked" ? "not_marked" : occ.status;
+  const defaultTodayStr = getTodayInTimezone(timezone, getNow());
+  const normalizedOccs = occurrences.map((occ) => {
+    const dateStr = occ.date ? formatDateOnly(occ.date) : defaultTodayStr;
+    return {
+      classScheduleId: occ.classScheduleId ?? null,
+      dateObj: parseDateOnly(dateStr),
+      dateStr,
+      dbStatus: (occ.status === "unmarked" ? "not_marked" : occ.status) as AttendanceStatus,
+    };
+  });
 
-    if (occ.classScheduleId) {
-      await prisma.attendanceRecord.upsert({
-        where: {
-          classScheduleId_date: {
-            classScheduleId: occ.classScheduleId,
-            date: dateObj,
-          },
-        },
-        update: { status: dbStatus, courseId },
-        create: {
-          courseId,
-          classScheduleId: occ.classScheduleId,
-          date: dateObj,
-          status: dbStatus,
-        },
-      });
-    } else {
-      const existing = await prisma.attendanceRecord.findFirst({
-        where: {
-          courseId,
-          date: dateObj,
-          classScheduleId: null,
-        },
-      });
+  const withSchedule = normalizedOccs.filter((o) => o.classScheduleId !== null);
+  const withoutSchedule = normalizedOccs.filter((o) => o.classScheduleId === null);
 
-      if (existing) {
-        await prisma.attendanceRecord.update({
-          where: { id: existing.id },
-          data: { status: dbStatus },
-        });
+  const txOps: Array<Promise<unknown>> = withSchedule.map((o) =>
+    prisma.attendanceRecord.upsert({
+      where: {
+        classScheduleId_date: {
+          classScheduleId: o.classScheduleId!,
+          date: o.dateObj,
+        },
+      },
+      update: { status: o.dbStatus, courseId },
+      create: {
+        courseId,
+        classScheduleId: o.classScheduleId!,
+        date: o.dateObj,
+        status: o.dbStatus,
+      },
+    })
+  );
+
+  if (withoutSchedule.length > 0) {
+    const existingNullSched = await prisma.attendanceRecord.findMany({
+      where: {
+        courseId,
+        classScheduleId: null,
+        date: { in: withoutSchedule.map((o) => o.dateObj) },
+      },
+      select: { id: true, date: true },
+    });
+    const existingByDate = new Map(
+      existingNullSched.map((r) => [formatDateOnly(r.date), r.id])
+    );
+
+    const toCreate: Array<{ courseId: string; date: Date; status: AttendanceStatus }> = [];
+    for (const o of withoutSchedule) {
+      const existingId = existingByDate.get(o.dateStr);
+      if (existingId) {
+        txOps.push(
+          prisma.attendanceRecord.update({
+            where: { id: existingId },
+            data: { status: o.dbStatus },
+          })
+        );
       } else {
-        await prisma.attendanceRecord.create({
-          data: {
-            courseId,
-            date: dateObj,
-            status: dbStatus,
-          },
-        });
+        toCreate.push({ courseId, date: o.dateObj, status: o.dbStatus });
       }
     }
+    if (toCreate.length > 0) {
+      txOps.push(prisma.attendanceRecord.createMany({ data: toCreate }));
+    }
+  }
+
+  if (txOps.length > 0) {
+    await prisma.$transaction(txOps as never);
   }
 
   const allRecords = await prisma.attendanceRecord.findMany({
@@ -287,6 +308,66 @@ export async function bulkMarkAttendance(
     updatedCount: occurrences.length,
     summary,
   };
+}
+
+/**
+ * Batch-mark attendance across multiple courses/schedules in one action & transaction.
+ * Replaces N parallel markAttendance calls from TodayClassesCard "Mark all today present".
+ */
+export async function markTodayAttendanceBatch(
+  items: Array<{
+    courseId: string;
+    classScheduleId: string;
+    date: string;
+    status: "present" | "absent" | "cancelled" | "unmarked" | "not_marked";
+  }>
+): Promise<{ success: boolean; updatedCount: number }> {
+  if (items.length === 0) return { success: true, updatedCount: 0 };
+
+  const userId = await getCurrentUserId();
+  const courseIds = Array.from(new Set(items.map((i) => i.courseId)));
+
+  const ownedCourses = await prisma.course.findMany({
+    where: {
+      id: { in: courseIds },
+      semester: ownerWhere(userId),
+    },
+    select: { id: true },
+  });
+  const ownedSet = new Set(ownedCourses.map((c) => c.id));
+  if (courseIds.some((id) => !ownedSet.has(id))) {
+    throw new UnauthorizedError("Course not found or unauthorized");
+  }
+
+  await prisma.$transaction(
+    items.map((item) => {
+      const dateObj = parseDateOnly(formatDateOnly(item.date));
+      const dbStatus: AttendanceStatus =
+        item.status === "unmarked" ? "not_marked" : item.status;
+      return prisma.attendanceRecord.upsert({
+        where: {
+          classScheduleId_date: {
+            classScheduleId: item.classScheduleId,
+            date: dateObj,
+          },
+        },
+        update: { status: dbStatus, courseId: item.courseId },
+        create: {
+          courseId: item.courseId,
+          classScheduleId: item.classScheduleId,
+          date: dateObj,
+          status: dbStatus,
+        },
+      });
+    })
+  );
+
+  for (const cid of courseIds) {
+    revalidatePath(`/courses/${cid}`);
+  }
+  revalidatePath("/today");
+
+  return { success: true, updatedCount: items.length };
 }
 
 /**

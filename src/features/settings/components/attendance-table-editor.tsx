@@ -1,132 +1,155 @@
 "use client";
 
-import { useState } from "react";
-import { updateAttendanceMarksConfig, resetAttendanceToDefaults } from "@/features/settings/lib/actions";
+import { useMemo, useState } from "react";
 import { DEFAULT_ATTENDANCE_MARKS_CONFIG } from "@/lib/constants";
+import {
+  AttendanceConfigEditorForm,
+  type AttendanceTierRow,
+} from "@/features/assessments/components/config-table-editor";
 
 type Course = {
   id: string;
   name: string;
   code: string | null;
-  attendanceMarksConfigs: { minPercent: number; marks: number }[];
+  attendanceMarksConfigs: AttendanceTierRow[];
+  semester?: {
+    id: string;
+    name: string;
+    attendanceMarksConfigs?: AttendanceTierRow[];
+  };
 };
 
 export function AttendanceTableEditor({ courses }: { courses: Course[] }) {
-  const [selectedCourse, setSelectedCourse] = useState<string>(courses[0]?.id || "");
-  const [config, setConfig] = useState(
-    courses[0]?.attendanceMarksConfigs.length
-      ? courses[0].attendanceMarksConfigs
-      : DEFAULT_ATTENDANCE_MARKS_CONFIG.map((c) => ({ ...c }))
-  );
-  const [loading, setLoading] = useState(false);
+  const semesters = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        attendanceMarksConfigs: AttendanceTierRow[];
+        courses: Course[];
+      }
+    >();
+    for (const c of courses) {
+      if (!c.semester) continue;
+      let entry = map.get(c.semester.id);
+      if (!entry) {
+        entry = {
+          id: c.semester.id,
+          name: c.semester.name,
+          attendanceMarksConfigs: c.semester.attendanceMarksConfigs ?? [],
+          courses: [],
+        };
+        map.set(c.semester.id, entry);
+      }
+      entry.courses.push(c);
+    }
+    return Array.from(map.values());
+  }, [courses]);
 
-  function handleCourseChange(courseId: string) {
-    setSelectedCourse(courseId);
-    const course = courses.find((c) => c.id === courseId);
-    setConfig(
-      course?.attendanceMarksConfigs.length
-        ? course.attendanceMarksConfigs
-        : DEFAULT_ATTENDANCE_MARKS_CONFIG.map((c) => ({ ...c }))
+  const defaultSelection = semesters[0]
+    ? `semester:${semesters[0].id}`
+    : courses[0]
+      ? `course:${courses[0].id}`
+      : "";
+
+  const [selected, setSelected] = useState<string>(defaultSelection);
+
+  const isSemester = selected.startsWith("semester:");
+  const targetId = selected.replace(/^(?:semester|course):/, "");
+
+  const selectedSemester = isSemester
+    ? semesters.find((s) => s.id === targetId)
+    : undefined;
+  const selectedCourse = !isSemester
+    ? courses.find((c) => c.id === targetId)
+    : undefined;
+
+  if (courses.length === 0) {
+    return (
+      <div>
+        <h2 className="section-label mb-3">Attendance Marks Table</h2>
+        <p className="text-sm text-muted-foreground">
+          Add a semester and subject first to configure attendance marks tables.
+        </p>
+      </div>
     );
   }
 
-  function updateRow(index: number, field: "minPercent" | "marks", value: number) {
-    const newConfig = [...config];
-    newConfig[index] = { ...newConfig[index], [field]: value };
-    setConfig(newConfig);
-  }
+  const builtInDefault = DEFAULT_ATTENDANCE_MARKS_CONFIG.map((c) => ({ ...c }));
+  const semesterFallbackForCourse =
+    selectedCourse?.semester?.attendanceMarksConfigs &&
+    selectedCourse.semester.attendanceMarksConfigs.length > 0
+      ? selectedCourse.semester.attendanceMarksConfigs
+      : builtInDefault;
 
-  async function handleSave() {
-    if (!selectedCourse) return;
-    setLoading(true);
-    await updateAttendanceMarksConfig(selectedCourse, config);
-    setLoading(false);
-  }
-
-  async function handleReset() {
-    if (!selectedCourse) return;
-    setLoading(true);
-    await resetAttendanceToDefaults(selectedCourse);
-    setConfig(DEFAULT_ATTENDANCE_MARKS_CONFIG.map((c) => ({ ...c })));
-    setLoading(false);
-  }
+  const initialConfig = selectedSemester
+    ? selectedSemester.attendanceMarksConfigs.length > 0
+      ? selectedSemester.attendanceMarksConfigs
+      : builtInDefault
+    : selectedCourse && selectedCourse.attendanceMarksConfigs.length > 0
+      ? selectedCourse.attendanceMarksConfigs
+      : semesterFallbackForCourse;
 
   return (
     <div>
       <h2 className="section-label mb-3">Attendance Marks Table</h2>
       <p className="text-sm text-muted-foreground mb-4">
-        Edit the attendance-percentage-to-marks (out of 5) conversion. Changes apply per course.
+        Edit attendance-percentage-to-marks (out of 5) per semester or per subject.
       </p>
 
-      <div className="space-y-4">
+      <div className="space-y-4 max-w-lg">
         <div className="space-y-2">
-          <label className="section-label">Select Course</label>
+          <label htmlFor="settings-attendance-target" className="section-label">
+            Select Semester or Subject
+          </label>
           <select
-            value={selectedCourse}
-            onChange={(e) => handleCourseChange(e.target.value)}
-            className="flex h-10 w-full max-w-md rounded-md border border-input bg-background px-3 py-2 text-sm"
+            id="settings-attendance-target"
+            value={selected}
+            onChange={(e) => setSelected(e.target.value)}
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
           >
-            {courses.map((course) => (
-              <option key={course.id} value={course.id}>
-                {course.name} {course.code ? `(${course.code})` : ""}
-              </option>
-            ))}
+            {semesters.length > 0
+              ? semesters.map((sem) => (
+                  <optgroup key={sem.id} label={sem.name}>
+                    <option value={`semester:${sem.id}`}>
+                      {sem.name} — All Subjects (Semester Default)
+                    </option>
+                    {sem.courses.map((course) => (
+                      <option key={course.id} value={`course:${course.id}`}>
+                        {course.name}
+                        {course.code ? ` (${course.code})` : ""}
+                        {course.attendanceMarksConfigs.length > 0 ? " · Custom" : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
+              : courses.map((course) => (
+                  <option key={course.id} value={`course:${course.id}`}>
+                    {course.name} {course.code ? `(${course.code})` : ""}
+                  </option>
+                ))}
           </select>
         </div>
 
-        <div className="border border-border rounded-md overflow-hidden">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-muted">
-                <th className="text-left px-3 py-2 section-label">Min %</th>
-                <th className="text-left px-3 py-2 section-label">Marks (out of 5)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {config.map((row, idx) => (
-                <tr key={idx} className="border-t border-border">
-                  <td className="px-3 py-2">
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      value={row.minPercent}
-                      onChange={(e) => updateRow(idx, "minPercent", parseFloat(e.target.value) || 0)}
-                      className="h-8 w-20 rounded border border-input bg-background px-2 text-sm"
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <input
-                      type="number"
-                      min="0"
-                      max="5"
-                      value={row.marks}
-                      onChange={(e) => updateRow(idx, "marks", parseInt(e.target.value) || 0)}
-                      className="h-8 w-20 rounded border border-input bg-background px-2 text-sm"
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="flex gap-2">
-          <button
-            onClick={handleSave}
-            disabled={loading || !selectedCourse}
-            className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-          >
-            {loading ? "Saving..." : "Save"}
-          </button>
-          <button
-            onClick={handleReset}
-            disabled={loading || !selectedCourse}
-            className="inline-flex h-9 items-center justify-center rounded-md border border-border px-4 text-sm font-medium hover:bg-accent disabled:opacity-50"
-          >
-            Reset to Defaults
-          </button>
-        </div>
+        <AttendanceConfigEditorForm
+          scope={isSemester ? "semester" : "course"}
+          targetId={targetId}
+          initialConfig={initialConfig}
+          fallbackConfig={
+            isSemester ? builtInDefault : semesterFallbackForCourse
+          }
+          hasCustomOverride={Boolean(
+            selectedCourse && selectedCourse.attendanceMarksConfigs.length > 0
+          )}
+          customOverrideCourseCount={
+            selectedSemester
+              ? selectedSemester.courses.filter(
+                  (c) => c.attendanceMarksConfigs.length > 0
+                ).length
+              : 0
+          }
+        />
       </div>
     </div>
   );

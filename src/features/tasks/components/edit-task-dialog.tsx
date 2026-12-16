@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { updateTask } from "@/features/tasks/lib/actions";
+import { useUpdateTask } from "@/lib/sync/hooks";
 import type { TaskWithCourse } from "@/types";
 import {
   Dialog,
@@ -31,13 +31,14 @@ export function EditTaskDialog({
   const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
   const setOpen = controlledOnOpenChange || setInternalOpen;
   const [loading, setLoading] = useState(false);
+  const updateTaskOffline = useUpdateTask();
 
   async function handleSubmit(data: TaskFormData) {
     setLoading(true);
-    await updateTask(task.id, {
+    await updateTaskOffline(task.id, {
       title: data.title,
-      notes: data.notes,
-      dueDate: data.dueDate,
+      notes: data.notes ?? null,
+      dueDate: data.dueDate ? new Date(data.dueDate).toISOString() : null,
       priority: data.priority,
       courseId: data.courseId || null,
       projectId: data.projectId || null,

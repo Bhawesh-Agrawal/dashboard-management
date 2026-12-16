@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getNow } from "@/lib/clock";
 import { buildRevisionQueue } from "./revision";
 import { getUserTimezone } from "@/lib/timezone-server";
-import { dsaToday } from "./time";
+import { dsaParseDate, dsaToday } from "./time";
 import type { DsaClassificationValue, DsaDifficultyValue } from "./schemas";
 
 export interface DsaDueSummary {
@@ -59,23 +59,49 @@ export function computeDsaDueSummary(input: {
 /**
  * Pure server function returning dueToday, overdue, and top 3 overdue titles
  * for /today card and future morning briefs.
+ * Uses indexed date filter on nextRevisionDate/manualNextRevisionDate so only
+ * due/overdue problems (not the entire question bank + attempt history) are loaded.
  */
 export async function getDsaDueSummary(
   userId: string,
   now: Date = getNow(),
   tz?: string
 ): Promise<DsaDueSummary> {
-  const resolvedTz = tz ?? (await getUserTimezone());
+  const resolvedTz = tz ?? (await getUserTimezone(userId));
   const todayStr = dsaToday(now, resolvedTz);
+  const todayDate = dsaParseDate(todayStr);
 
-  const [settings, problems] = await Promise.all([
+  const [settings, anyActiveProblem, dueProblems] = await Promise.all([
     prisma.dsaSettings.findUnique({
       where: { userId },
       select: { id: true },
     }),
-    prisma.dsaProblem.findMany({
+    prisma.dsaProblem.findFirst({
       where: { userId, archived: false },
-      include: {
+      select: { id: true },
+    }),
+    prisma.dsaProblem.findMany({
+      where: {
+        userId,
+        archived: false,
+        OR: [
+          { manualNextRevisionDate: { lte: todayDate } },
+          { manualNextRevisionDate: null, nextRevisionDate: { lte: todayDate } },
+        ],
+      },
+      select: {
+        id: true,
+        topicId: true,
+        subtopic: true,
+        title: true,
+        difficulty: true,
+        sourceUrl: true,
+        archived: true,
+        lastClassification: true,
+        intervalDays: true,
+        consecutiveIndependent: true,
+        nextRevisionDate: true,
+        manualNextRevisionDate: true,
         topic: { select: { name: true } },
         attempts: {
           select: {
@@ -88,9 +114,19 @@ export async function getDsaDueSummary(
     }),
   ]);
 
+  const isConfigured = settings !== null || anyActiveProblem !== null;
+  if (!isConfigured) {
+    return {
+      isConfigured: false,
+      dueToday: 0,
+      overdue: 0,
+      topOverdue: [],
+    };
+  }
+
   return computeDsaDueSummary({
-    hasSettings: settings !== null,
-    problems: problems.map((p) => ({
+    hasSettings: true,
+    problems: dueProblems.map((p) => ({
       id: p.id,
       topicId: p.topicId,
       topicName: p.topic.name,

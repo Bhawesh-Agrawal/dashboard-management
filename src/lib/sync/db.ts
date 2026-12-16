@@ -180,6 +180,253 @@ export interface SyncAssessment {
   _deleted: 0 | 1;
 }
 
+export interface SyncMetaEntry {
+  key: string;
+  value: string;
+  updatedAt: string;
+}
+
+export type OutboxMutationOp = "upsert" | "delete";
+export type OutboxMutationStatus = "pending" | "syncing" | "failed";
+
+export interface OutboxMutation {
+  id?: number;
+  clientMutationId: string;
+  table: string;
+  op: OutboxMutationOp;
+  recordId: string;
+  payload: Record<string, unknown>;
+  status: OutboxMutationStatus;
+  retryCount: number;
+  lastError: string | null;
+  createdAt: string;
+}
+
+// ─── Phase 4 Read-Model Interfaces ──────────────────────────
+
+export interface SyncSemester {
+  id: string;
+  userId: string | null;
+  name: string;
+  startDate: string;
+  endDate: string;
+  gradingScale: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SyncGradingConfig {
+  id: string;
+  courseId: string | null;
+  semesterId: string | null;
+  minPercent: number;
+  gradePoint: number;
+}
+
+export interface SyncAttendanceMarksConfig {
+  id: string;
+  courseId: string | null;
+  semesterId: string | null;
+  minPercent: number;
+  marks: number;
+}
+
+export interface SyncAcademicCalendarEntry {
+  id: string;
+  userId: string;
+  semesterId: string;
+  kind: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  cancelsClasses: boolean;
+  followsWeekday: number | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface SyncProject {
+  id: string;
+  domainId: string;
+  domainName: string | null;
+  domainColor: string | null;
+  name: string;
+  description: string | null;
+  color: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SyncMilestone {
+  id: string;
+  projectId: string;
+  name: string;
+  weight: number;
+  isDone: boolean;
+  createdAt: string;
+}
+
+export interface SyncDsaTopic {
+  id: string;
+  userId: string;
+  name: string;
+  order: number;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SyncDsaProblem {
+  id: string;
+  userId: string;
+  topicId: string;
+  topicName: string;
+  subtopic: string;
+  title: string;
+  difficulty: string | null;
+  sourceUrl: string;
+  platform: string;
+  platformId: string | null;
+  orderInTopic: number;
+  tags: string[];
+  archived: boolean;
+  lastClassification: string | null;
+  lastAttemptAt: string | null;
+  intervalDays: number | null;
+  consecutiveIndependent: number;
+  nextRevisionDate: string | null;
+  manualNextRevisionDate: string | null;
+  updatedAt: string;
+}
+
+export interface SyncDsaSettings {
+  id: string;
+  userId: string;
+  programmeStartDate: string;
+  programmeLengthDays: number;
+  phases: unknown;
+  currentTopicId: string | null;
+  todayProblemIds: string[] | null;
+  lastBackupAt: string | null;
+  updatedAt: string;
+}
+
+export interface SyncFocusSession {
+  id: string;
+  userId: string;
+  mode: string;
+  targetType: string;
+  status: string;
+  title: string;
+  notes: string | null;
+  focusRating: number | null;
+  courseId: string | null;
+  courseName: string | null;
+  taskId: string | null;
+  assessmentId: string | null;
+  projectId: string | null;
+  dsaTopicId: string | null;
+  dsaProblemId: string | null;
+  plannedMinutes: number | null;
+  pomodoroWorkMin: number | null;
+  pomodoroBreakMin: number | null;
+  completedCycles: number;
+  startedAt: string;
+  pausedAt: string | null;
+  pausedSeconds: number;
+  endedAt: string | null;
+  durationSeconds: number;
+  localDate: string;
+  updatedAt: string;
+}
+
+export interface SyncFocusSettings {
+  id: string;
+  userId: string;
+  defaultMode: string;
+  pomodoroWorkMin: number;
+  shortBreakMin: number;
+  longBreakMin: number;
+  cyclesBeforeLongBreak: number;
+  dailyGoalMinutes: number;
+  autoStartBreaks: boolean;
+  soundEnabled: boolean;
+  updatedAt: string;
+}
+
+export interface SyncDailyBrief {
+  id: string;
+  userId: string;
+  kind: string;
+  forDate: string;
+  generatedAt: string;
+  payload: unknown;
+}
+
+export interface SyncTrip {
+  id: string;
+  userId: string;
+  kind: string;
+  title: string;
+  bookingRef: string | null;
+  passengers: unknown;
+  notes: string | null;
+  status: string;
+  updatedAt: string;
+}
+
+export interface SyncTripSegment {
+  id: string;
+  tripId: string;
+  userId: string;
+  order: number;
+  carrier: string;
+  number: string;
+  originCode: string;
+  originName: string;
+  originCity: string;
+  destCode: string;
+  destName: string;
+  destCity: string;
+  departAt: string;
+  arriveAt: string;
+  departTz: string;
+  arriveTz: string;
+  terminalDep: string | null;
+  gateDep: string | null;
+  terminalArr: string | null;
+  seat: string | null;
+  cabin: string | null;
+  calendarEventId: string | null;
+}
+
+export interface SyncUserPrefs {
+  id: string;
+  userId: string;
+  timezone: string;
+  widgetOrder: string[];
+  hiddenWidgets: string[];
+  accentColor: string | null;
+  themeMode: string;
+  briefConfig: unknown;
+  domains: Array<{ id: string; name: string; color: string | null; isDefault: boolean }>;
+  updatedAt: string;
+}
+
+export interface SyncGoogleCalendarEvent {
+  id: string;
+  title: string;
+  dateTime: string;
+  endTime: string | null;
+  location: string | null;
+  notes: string | null;
+  sourceName: string | null;
+  sourceColor: string | null;
+  isAllDay: boolean;
+}
+
 // ─── Database ──────────────────────────────────────────────
 
 class SyncDatabase extends Dexie {
@@ -193,6 +440,26 @@ class SyncDatabase extends Dexie {
   attendance!: Table<SyncAttendanceRecord, string>;
   classSchedules!: Table<SyncClassSchedule, string>;
   assessments!: Table<SyncAssessment, string>;
+  // Sync metadata and durable mutation outbox (v4)
+  syncMeta!: Table<SyncMetaEntry, string>;
+  outbox!: Table<OutboxMutation, number>;
+  // Phase 4 read-model tables (v5)
+  semesters!: Table<SyncSemester, string>;
+  gradingConfigs!: Table<SyncGradingConfig, string>;
+  attendanceMarksConfigs!: Table<SyncAttendanceMarksConfig, string>;
+  academicCalendarEntries!: Table<SyncAcademicCalendarEntry, string>;
+  projects!: Table<SyncProject, string>;
+  milestones!: Table<SyncMilestone, string>;
+  dsaTopics!: Table<SyncDsaTopic, string>;
+  dsaProblems!: Table<SyncDsaProblem, string>;
+  dsaSettings!: Table<SyncDsaSettings, string>;
+  focusSessions!: Table<SyncFocusSession, string>;
+  focusSettings!: Table<SyncFocusSettings, string>;
+  dailyBriefs!: Table<SyncDailyBrief, string>;
+  trips!: Table<SyncTrip, string>;
+  tripSegments!: Table<SyncTripSegment, string>;
+  userPrefs!: Table<SyncUserPrefs, string>;
+  googleCalendarEvents!: Table<SyncGoogleCalendarEvent, string>;
 
   constructor() {
     super("AcademicCommandCenter");
@@ -214,6 +481,30 @@ class SyncDatabase extends Dexie {
         routines: "id, userId, dirty, _deleted",
       })
       .upgrade(upgradeV2ToV3);
+
+    this.version(4).stores({
+      syncMeta: "key",
+      outbox: "++id, &clientMutationId, table, recordId, status, createdAt",
+    });
+
+    this.version(5).stores({
+      semesters: "id, userId, isActive",
+      gradingConfigs: "id, semesterId, courseId",
+      attendanceMarksConfigs: "id, semesterId, courseId",
+      academicCalendarEntries: "id, semesterId, kind, startDate",
+      projects: "id, domainId, status",
+      milestones: "id, projectId",
+      dsaTopics: "id, userId, order",
+      dsaProblems: "id, userId, topicId, archived, nextRevisionDate",
+      dsaSettings: "id, userId",
+      focusSessions: "id, userId, status, localDate",
+      focusSettings: "id, userId",
+      dailyBriefs: "id, userId, kind, forDate",
+      trips: "id, userId, status",
+      tripSegments: "id, tripId, userId, departAt",
+      userPrefs: "id, userId",
+      googleCalendarEvents: "id, dateTime",
+    });
   }
 }
 
@@ -246,3 +537,52 @@ export async function upgradeV2ToV3(tx: any) {
 }
 
 export const db = new SyncDatabase();
+
+/**
+ * Safely enqueue an offline-first mutation into the durable Dexie outbox.
+ * Coalesces pending mutations targeting the same (table, recordId).
+ */
+export async function enqueueOutboxMutation(input: {
+  table: string;
+  op: OutboxMutationOp;
+  recordId: string;
+  payload: Record<string, unknown>;
+}): Promise<void> {
+  if (!("outbox" in db) || typeof db.outbox?.where !== "function") return;
+  try {
+    const existing = await db.outbox
+      .where("recordId")
+      .equals(input.recordId)
+      .filter((row) => row.table === input.table && row.status !== "syncing")
+      .first();
+
+    const now = new Date().toISOString();
+    if (existing?.id !== undefined) {
+      await db.outbox.update(existing.id, {
+        op: input.op,
+        payload: input.op === "delete" ? input.payload : { ...existing.payload, ...input.payload },
+        status: "pending",
+        lastError: null,
+        createdAt: now,
+      });
+    } else {
+      const clientMutationId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      await db.outbox.add({
+        clientMutationId,
+        table: input.table,
+        op: input.op,
+        recordId: input.recordId,
+        payload: input.payload,
+        status: "pending",
+        retryCount: 0,
+        lastError: null,
+        createdAt: now,
+      });
+    }
+  } catch {
+    // Ignore in partial test mocks or storage quota edge cases
+  }
+}

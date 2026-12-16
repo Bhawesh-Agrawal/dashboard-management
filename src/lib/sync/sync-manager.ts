@@ -1,4 +1,17 @@
-import { db, type SyncTask, type SyncCourse, type SyncNote, type SyncRoutine, type SyncEvent, type SyncAttendanceRecord, type SyncClassSchedule, type SyncAssessment } from "./db";
+import {
+  db,
+  type OutboxMutation,
+  type SyncTask,
+  type SyncCourse,
+  type SyncNote,
+  type SyncRoutine,
+  type SyncEvent,
+  type SyncAttendanceRecord,
+  type SyncClassSchedule,
+  type SyncAssessment,
+} from "./db";
+
+const DELTA_CURSOR_KEY = "lastDeltaCursor";
 
 // ─── Sync Manager ──────────────────────────────────────────
 // Orchestrates local-first data flow: Dexie ↔ API ↔ Supabase Realtime.
@@ -206,6 +219,17 @@ class SyncManager {
     return this._snapshot;
   }
 
+  private _flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  scheduleOutboxFlush(delayMs = 150): void {
+    if (typeof window === "undefined" || !navigator.onLine) return;
+    if (this._flushTimer) clearTimeout(this._flushTimer);
+    this._flushTimer = setTimeout(() => {
+      this._flushTimer = null;
+      void this.pushDirtyRows();
+    }, delayMs);
+  }
+
   async refreshDirtyCount(): Promise<number> {
     let total = 0;
     for (const tableName of SYNCABLE_TABLES) {
@@ -214,6 +238,16 @@ class SyncManager {
       } catch {
         // Ignore in mocked/partial DB environments
       }
+    }
+    try {
+      if ("outbox" in db && typeof db.outbox?.where === "function") {
+        const extraOutbox = await db.outbox
+          .filter((row) => row.table === "routineCompletions" && row.status !== "syncing")
+          .count();
+        total += extraOutbox;
+      }
+    } catch {
+      // Ignore in mocked DB environments
     }
     this._dirtyCount = total;
     this.emit();
@@ -284,6 +318,15 @@ class SyncManager {
       await this.seedTable("attendance", data.attendance, pendingQueueIds);
       await this.seedTable("classSchedules", data.classSchedules, pendingQueueIds);
       await this.seedTable("assessments", data.assessments, pendingQueueIds);
+
+      // Phase 4 read-model tables (seed replace)
+      await this.syncReadModels(data, true);
+
+      // Save delta cursor if server returned one
+      const cursor = data.serverCursor || data.fetchedAt;
+      if (cursor) {
+        await this.setDeltaCursor(cursor);
+      }
     } catch (error) {
       console.error("[SyncManager] Seed failed:", error);
       throw error;
@@ -338,13 +381,13 @@ class SyncManager {
       });
 
     try {
+      await collect("outbox", () => this.flushOutbox());
       await Promise.all([
         collect("tasks", () => this.pushDirtyTasks()),
         collect("courses", () => this.pushDirtyCourses()),
         collect("notes", () => this.pushDirtyNotes()),
         collect("routines", () => this.pushDirtyRoutines()),
         collect("events", () => this.pushDirtyEvents()),
-        // Attendance marking is online-only; not pushed via sync queue
         collect("classSchedules", () => this.pushDirtyClassSchedules()),
         collect("assessments", () => this.pushDirtyAssessments()),
       ]);
@@ -366,6 +409,103 @@ class SyncManager {
     } finally {
       this._isPushing = false;
       this.emit();
+    }
+  }
+
+  private async flushOutbox(): Promise<void> {
+    if (!("outbox" in db) || typeof db.outbox?.orderBy !== "function") return;
+    const allItems: OutboxMutation[] = await db.outbox
+      .orderBy("createdAt")
+      .toArray()
+      .catch(() => []);
+    const pending = allItems.filter((item) => item.status !== "syncing");
+    if (pending.length === 0) return;
+
+    const batch = pending.slice(0, 100);
+    const res = await fetch("/api/sync/push", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mutations: batch.map((m) => ({
+          clientMutationId: m.clientMutationId,
+          table: m.table,
+          op: m.op,
+          recordId: m.recordId,
+          payload: m.payload,
+        })),
+      }),
+    });
+
+    if (!res.ok) {
+      await Promise.all(
+        batch
+          .filter((m) => m.id !== undefined)
+          .map((m) =>
+            db.outbox.update(m.id!, {
+              status: "failed",
+              retryCount: m.retryCount + 1,
+              lastError: `API push failed: ${res.status}`,
+            })
+          )
+      );
+      throw new Error(`API push failed: ${res.status}`);
+    }
+
+    const body = (await res.json()) as {
+      results?: Array<{
+        clientMutationId: string;
+        ok: boolean;
+        recordId: string;
+        updatedAt?: string;
+        error?: string;
+      }>;
+    };
+    const resultById = new Map(
+      (body.results ?? []).map((r) => [r.clientMutationId, r])
+    );
+
+    const idsToDelete: number[] = [];
+    let firstFailure: string | null = null;
+
+    for (const mut of batch) {
+      const outcome = resultById.get(mut.clientMutationId);
+      if (outcome?.ok) {
+        if (mut.id !== undefined) idsToDelete.push(mut.id);
+        // Clear dirty state on corresponding local Dexie entity
+        const dexieTable = (db as unknown as Record<string, unknown>)[mut.table] as
+          | { update?: (id: string, data: Record<string, unknown>) => Promise<unknown>; delete?: (id: string) => Promise<unknown> }
+          | undefined;
+        if (dexieTable) {
+          if (mut.op === "delete" && typeof dexieTable.delete === "function") {
+            await dexieTable.delete(mut.recordId).catch(() => {});
+          } else if (mut.op === "upsert" && typeof dexieTable.update === "function") {
+            await dexieTable
+              .update(mut.recordId, {
+                dirty: 0,
+                ...(outcome.updatedAt ? { updatedAt: outcome.updatedAt } : {}),
+              })
+              .catch(() => {});
+          }
+        }
+      } else {
+        const msg = outcome?.error || "Mutation rejected by server";
+        if (!firstFailure) firstFailure = msg;
+        if (mut.id !== undefined) {
+          await db.outbox.update(mut.id, {
+            status: "failed",
+            retryCount: mut.retryCount + 1,
+            lastError: msg,
+          });
+        }
+      }
+    }
+
+    if (idsToDelete.length > 0) {
+      await db.outbox.bulkDelete(idsToDelete).catch(() => {});
+    }
+    if (firstFailure) {
+      throw new Error(firstFailure);
     }
   }
 
@@ -604,23 +744,61 @@ class SyncManager {
     this._realtimeUnsubscribe = null;
   }
 
-  // ─── Pull: Smart merge from server → Dexie ───────────────
-  // Pushes dirty rows first, then upserts server data without clearing local changes.
+  // ─── Pull: Incremental delta merge from server → Dexie ─────
+  // Pushes dirty rows/outbox first, then pulls changes since lastDeltaCursor.
+
+  private async getDeltaCursor(): Promise<string | null> {
+    if (!("syncMeta" in db) || typeof db.syncMeta?.get !== "function") return null;
+    try {
+      const entry = await db.syncMeta.get(DELTA_CURSOR_KEY);
+      return entry?.value ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async setDeltaCursor(cursor: string): Promise<void> {
+    if (!("syncMeta" in db) || typeof db.syncMeta?.put !== "function") return;
+    try {
+      await db.syncMeta.put({
+        key: DELTA_CURSOR_KEY,
+        value: cursor,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch {
+      // Ignore in mocked/partial DB environments
+    }
+  }
 
   async pullAll(): Promise<void> {
     if (this._isSeeding) return;
     this._isSeeding = true;
 
     try {
-      // Push dirty rows first so server has latest local changes
+      // Push dirty rows/outbox first so server has latest local changes
       await this.pushDirtyRows();
 
-      const response = await fetch("/api/sync/seed", { credentials: "include" });
+      const since = await this.getDeltaCursor();
+      const deltaUrl = since
+        ? `/api/sync/delta?since=${encodeURIComponent(since)}`
+        : "/api/sync/delta";
+      const response = await fetch(deltaUrl, { credentials: "include" });
       if (!response.ok) throw new Error(`Pull failed: ${response.status}`);
 
       const data = await response.json();
 
-      // Smart merge: upsert server data, preserving local dirty rows
+      // Apply server-side deletions cleanly without clobbering local dirty rows
+      const deletedMap = (data.deleted ?? {}) as Record<string, string[]>;
+      for (const [tableName, ids] of Object.entries(deletedMap)) {
+        if (!Array.isArray(ids) || ids.length === 0) continue;
+        if (tableName === "routineCompletions") {
+          await db.routineCompletions.bulkDelete(ids).catch(() => {});
+        } else if ((SYNCABLE_TABLES as readonly string[]).includes(tableName)) {
+          await this.applyDeletions(tableName as SyncableTable, ids);
+        }
+      }
+
+      // Batched merge using bulkGet + bulkPut inside transaction
       await this.mergeTable("tasks", data.tasks);
       await this.mergeTable("courses", data.courses);
       await this.mergeTable("notes", data.notes);
@@ -633,11 +811,81 @@ class SyncManager {
       await this.mergeTable("attendance", data.attendance);
       await this.mergeTable("classSchedules", data.classSchedules);
       await this.mergeTable("assessments", data.assessments);
+
+      // Phase 4 read-model incremental merge
+      await this.syncReadModels(data, false);
+
+      const nextCursor = data.serverCursor || data.fetchedAt;
+      if (nextCursor) {
+        await this.setDeltaCursor(nextCursor);
+      }
     } catch (error) {
       console.error("[SyncManager] Pull failed:", error);
       throw error;
     } finally {
       this._isSeeding = false;
+    }
+  }
+
+  private async syncReadModels(
+    data: Record<string, unknown>,
+    replaceExisting: boolean
+  ): Promise<void> {
+    const readModelKeys = [
+      "semesters",
+      "gradingConfigs",
+      "attendanceMarksConfigs",
+      "academicCalendarEntries",
+      "projects",
+      "milestones",
+      "dsaTopics",
+      "dsaProblems",
+      "dsaSettings",
+      "focusSessions",
+      "focusSettings",
+      "dailyBriefs",
+      "trips",
+      "tripSegments",
+      "userPrefs",
+    ] as const;
+
+    for (const key of readModelKeys) {
+      const rows = data[key] as Array<{ id: string }> | undefined;
+      if (!Array.isArray(rows)) continue;
+      const table = (db as unknown as Record<string, unknown>)[key] as
+        | {
+            clear?: () => Promise<void>;
+            bulkPut?: (items: Array<Record<string, unknown>>) => Promise<unknown>;
+          }
+        | undefined;
+      if (!table || typeof table.bulkPut !== "function") continue;
+
+      if (replaceExisting && typeof table.clear === "function") {
+        await table.clear().catch(() => {});
+      }
+      if (rows.length > 0) {
+        await table.bulkPut(rows).catch(() => {});
+      }
+    }
+  }
+
+  private async applyDeletions(
+    tableName: SyncableTable,
+    ids: string[]
+  ): Promise<void> {
+    const table = db[tableName];
+    if (typeof (table as any).bulkGet === "function" && typeof (table as any).bulkDelete === "function") {
+      const locals = await (table as any).bulkGet(ids);
+      const cleanIds: string[] = [];
+      for (let i = 0; i < ids.length; i++) {
+        const local = locals[i];
+        if (local && !local.dirty) {
+          cleanIds.push(ids[i]);
+        }
+      }
+      if (cleanIds.length > 0) {
+        await (table as any).bulkDelete(cleanIds);
+      }
     }
   }
 
@@ -648,14 +896,37 @@ class SyncManager {
     if (!serverRows?.length) return;
     const table = db[tableName];
 
-    for (const row of serverRows) {
-      const local = await table.get(row.id);
-      if (local && (local as any).dirty) {
-        // Local has unsynced changes — skip this row (don't overwrite)
-        continue;
+    const runMerge = async () => {
+      if (typeof (table as any).bulkGet === "function" && typeof (table as any).bulkPut === "function") {
+        const ids = serverRows.map((r) => r.id);
+        const locals = await (table as any).bulkGet(ids);
+        const rowsToPut: Record<string, unknown>[] = [];
+        for (let i = 0; i < serverRows.length; i++) {
+          const local = locals[i];
+          if (local && local.dirty) {
+            continue;
+          }
+          rowsToPut.push({ ...serverRows[i], dirty: 0, _deleted: 0 });
+        }
+        if (rowsToPut.length > 0) {
+          await (table as any).bulkPut(rowsToPut);
+        }
+        return;
       }
-      // Upsert server data
-      await table.put({ ...row, dirty: 0, _deleted: 0 } as any);
+
+      for (const row of serverRows) {
+        const local = await table.get(row.id);
+        if (local && (local as any).dirty) {
+          continue;
+        }
+        await table.put({ ...row, dirty: 0, _deleted: 0 } as any);
+      }
+    };
+
+    if (typeof db.transaction === "function") {
+      await db.transaction("rw", table, runMerge);
+    } else {
+      await runMerge();
     }
   }
 }

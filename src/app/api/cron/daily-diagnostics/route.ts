@@ -61,20 +61,35 @@ export async function GET(request: Request) {
       });
 
       const userIds = activeUsers.map((u) => u.userId as string);
-      const generated = [];
+      const tasks: Array<() => Promise<void>> = [];
+      const generated: Array<{
+        userId: string;
+        reviewId: string;
+        type: string;
+        periodStart: string;
+        periodEnd: string;
+      }> = [];
 
       for (const userId of userIds) {
         for (const type of reviewTypes) {
-          const review = await generateReview(userId, type, now);
-          reviewCounts[review.type] = (reviewCounts[review.type] ?? 0) + 1;
-          generated.push({
-            userId,
-            reviewId: review.id,
-            type: review.type,
-            periodStart: review.periodStart.toISOString(),
-            periodEnd: review.periodEnd.toISOString(),
+          tasks.push(async () => {
+            const review = await generateReview(userId, type, now);
+            reviewCounts[review.type] = (reviewCounts[review.type] ?? 0) + 1;
+            generated.push({
+              userId,
+              reviewId: review.id,
+              type: review.type,
+              periodStart: review.periodStart.toISOString(),
+              periodEnd: review.periodEnd.toISOString(),
+            });
           });
         }
+      }
+
+      // Process in bounded batches of 5 to avoid exhausting pg.Pool under cron fan-out
+      const BATCH_SIZE = 5;
+      for (let i = 0; i < tasks.length; i += BATCH_SIZE) {
+        await Promise.all(tasks.slice(i, i + BATCH_SIZE).map((fn) => fn()));
       }
 
       results["reviews"] = {

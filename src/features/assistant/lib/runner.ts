@@ -17,7 +17,10 @@ export async function buildStateSnapshot(
   userId: string,
   focusNoteId?: string | null
 ): Promise<AgentStateSnapshot> {
-  const tz = await getUserTimezone(userId);
+  const [tz, semester] = await Promise.all([
+    getUserTimezone(userId),
+    getCurrentSemester(userId),
+  ]);
   const today = getTodayInTimezone(tz);
   const nowHm = getTimeInTimezone(tz);
   const weekday = new Intl.DateTimeFormat("en-US", {
@@ -25,15 +28,7 @@ export async function buildStateSnapshot(
     timeZone: tz,
   }).format(new Date());
 
-  const semester = await getCurrentSemester(userId);
-  const courses = semester
-    ? await prisma.course.findMany({
-        where: { semesterId: semester.id, semester: ownerWhere(userId) },
-        select: { name: true, code: true },
-        orderBy: { name: "asc" },
-        take: 15,
-      })
-    : [];
+  const courses = semester?.courses ?? [];
 
   return {
     nowIso: `${today} ${nowHm}`,

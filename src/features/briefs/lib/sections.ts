@@ -8,6 +8,7 @@ import {
 } from "@/features/semesters/lib/academic-calendar-dates";
 import type {
   BriefDeadlines,
+  BriefFocusRecap,
   BriefKindV2,
   BriefNextUp,
   BriefNoteItem,
@@ -68,6 +69,7 @@ export interface BriefV2Input {
   dsaSummary?: DsaDueSummary | null;
   programmeDay?: number | null;
   attemptsLast7Days?: number;
+  focus?: BriefFocusRecap | null;
   recentNotes?: BriefNoteItem[];
   weather?: BriefWeatherV2 | null;
   nudgeContext?: BriefNudgeContext;
@@ -506,6 +508,7 @@ export function buildFallbackHeadlineAndSummary(input: {
   timelineCount: number;
   deadlines: BriefDeadlines | null;
   study: BriefStudy | null;
+  focus?: BriefFocusRecap | null;
   unmarkedTodayCount?: number;
   weather?: BriefWeatherV2 | null;
   academicEntries?: AcademicCalendarEntryItem[];
@@ -562,6 +565,14 @@ export function buildFallbackHeadlineAndSummary(input: {
   if (overdueCount > 0) parts.push(`${overdueCount} overdue`);
   if (todayCount > 0) parts.push(`${todayCount} due today`);
   if (dsaDue > 0) parts.push(`${dsaDue} DSA due`);
+  if (input.kind === "evening" && input.focus && input.focus.todayMinutes > 0) {
+    const mins = input.focus.todayMinutes;
+    const focusLabel =
+      mins >= 60
+        ? `${Math.floor(mins / 60)}h${mins % 60 > 0 ? ` ${mins % 60}m` : ""}`
+        : `${mins}m`;
+    parts.push(`Focused ${focusLabel} today`);
+  }
   if (input.kind === "evening" && (input.unmarkedTodayCount ?? 0) > 0) {
     parts.push(`${input.unmarkedTodayCount} unmarked attendance`);
   }
@@ -640,6 +651,7 @@ export function buildBriefPayloadV2(input: BriefV2Input): BriefPayloadV2 {
     timelineCount: timedCount,
     deadlines,
     study,
+    focus: input.focus,
     unmarkedTodayCount: input.unmarkedTodayCount,
     weather: input.weather,
     academicEntries: dayAcademicEntries,
@@ -660,6 +672,7 @@ export function buildBriefPayloadV2(input: BriefV2Input): BriefPayloadV2 {
     deadlines,
     travel: input.travel,
     study,
+    ...(input.focus !== undefined ? { focus: input.focus } : {}),
     notes,
     nudges,
     quickActions,

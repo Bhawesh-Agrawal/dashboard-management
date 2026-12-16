@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  formatNotificationLocation,
   generateTaskDueCandidates,
   generateCalendarEventCandidates,
 } from "../scheduler";
@@ -154,5 +155,34 @@ describe("Task & Calendar Event Triggers (Item 7)", () => {
     );
     expect(atCustom30).toHaveLength(1);
     expect(atCustom30[0].dedupKey).toBe("calendar_event:ev-1:2026-11-25");
+    expect(atCustom30[0].body).toBe("Starts at 4:00 PM · Room 2");
+  });
+
+  it("formats calendar_event body cleanly with 12-hour time and hostname-only URL locations", async () => {
+    // 20:20 NPT = 14:35 UTC
+    mockData.events = [
+      {
+        id: "ev-cf",
+        userId: "u1",
+        title: "Codeforces Round 1139 (Div. 2)",
+        dateTime: new Date("2026-12-05T14:35:00.000Z"),
+        location: "https://codeforces.com/contests",
+      },
+    ];
+
+    const candidates = await generateCalendarEventCandidates(
+      "u1",
+      new Date("2026-12-05T14:25:00.000Z"),
+      "Asia/Kathmandu"
+    );
+
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].body).toBe("Starts at 8:20 PM · codeforces.com");
+
+    expect(formatNotificationLocation("https://www.meet.google.com/abc-defg-hij")).toBe(
+      "meet.google.com"
+    );
+    expect(formatNotificationLocation("  Room 204  ")).toBe("Room 204");
+    expect(formatNotificationLocation("   ")).toBe("");
   });
 });

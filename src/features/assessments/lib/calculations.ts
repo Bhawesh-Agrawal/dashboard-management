@@ -1,6 +1,24 @@
 import { prisma } from "@/lib/prisma";
-import { DEFAULT_GRADING_CONFIG, DEFAULT_ATTENDANCE_MARKS_CONFIG } from "@/lib/constants";
+import { DEFAULT_ATTENDANCE_MARKS_CONFIG } from "@/lib/constants";
 import { memCache, TTL } from "@/lib/mem-cache";
+import { defaultGradingConfigForScale } from "./grade-math";
+
+export type GradingTier = { minPercent: number; gradePoint: number };
+export type AttendanceMarksTier = { minPercent: number; marks: number };
+
+export { defaultGradingConfigForScale };
+
+export function invalidateGradingConfigCache(courseIds: string[]): void {
+  for (const id of courseIds) {
+    memCache.invalidate(`gradingConfig:${id}`);
+  }
+}
+
+export function invalidateAttendanceMarksConfigCache(courseIds: string[]): void {
+  for (const id of courseIds) {
+    memCache.invalidate(`attMarksConfig:${id}`);
+  }
+}
 
 
 /**
@@ -94,17 +112,18 @@ export function computeCGPA(
 }
 
 /**
- * Get or create default grading config for a course.
- * Cached in memory for 10 minutes — these rarely change.
+ * Get effective grading config for a course:
+ * 1. Course-specific override (`courseId`)
+ * 2. Semester default (`semesterId`, `courseId: null`)
+ * 3. Built-in default for the semester's grading scale (without writing rows on read)
  *
- * Returns plain objects `{ minPercent, gradePoint }` — never raw Prisma
- * model instances — so the cache is safe for structuredClone transfer.
+ * Cached in memory for 10 minutes and invalidated on grading mutations.
  */
 export async function getGradingConfig(courseId: string, semesterId: string) {
   return memCache.get(`gradingConfig:${courseId}`, TTL.CONFIG, async () => {
     const sel = { select: { minPercent: true, gradePoint: true } } as const;
 
-    // Try course-specific config first
+    // 1. Course-specific override
     let rows = await prisma.gradingConfig.findMany({
       where: { courseId },
       orderBy: { minPercent: "desc" },
@@ -113,7 +132,7 @@ export async function getGradingConfig(courseId: string, semesterId: string) {
 
     if (rows.length > 0) return rows;
 
-    // Try semester defaults
+    // 2. Semester default
     rows = await prisma.gradingConfig.findMany({
       where: { semesterId, courseId: null },
       orderBy: { minPercent: "desc" },
@@ -122,26 +141,23 @@ export async function getGradingConfig(courseId: string, semesterId: string) {
 
     if (rows.length > 0) return rows;
 
-    // Create course-specific defaults from built-in constants
-    const created = await Promise.all(
-      DEFAULT_GRADING_CONFIG.map((tier) =>
-        prisma.gradingConfig.create({
-          data: { courseId, minPercent: tier.minPercent, gradePoint: tier.gradePoint },
-          ...sel,
-        })
-      )
-    );
+    // 3. Built-in default based on semester scale
+    const semester = await prisma.semester.findUnique({
+      where: { id: semesterId },
+      select: { gradingScale: true },
+    });
 
-    return created;
+    return defaultGradingConfigForScale(semester?.gradingScale);
   });
 }
 
 /**
- * Get or create default attendance marks config for a course.
- * Cached in memory for 10 minutes — these rarely change.
+ * Get effective attendance marks config for a course:
+ * 1. Course-specific override (`courseId`)
+ * 2. Semester default (`semesterId`, `courseId: null`)
+ * 3. Built-in default table (without writing rows on read)
  *
- * Returns plain objects `{ minPercent, marks }` — never raw Prisma
- * model instances — so the cache is safe for structuredClone transfer.
+ * Cached in memory for 10 minutes and invalidated on attendance-config mutations.
  */
 export async function getAttendanceMarksConfig(courseId: string, semesterId: string) {
   return memCache.get(`attMarksConfig:${courseId}`, TTL.CONFIG, async () => {
@@ -163,15 +179,9 @@ export async function getAttendanceMarksConfig(courseId: string, semesterId: str
 
     if (rows.length > 0) return rows;
 
-    const created = await Promise.all(
-      DEFAULT_ATTENDANCE_MARKS_CONFIG.map((tier) =>
-        prisma.attendanceMarksConfig.create({
-          data: { courseId, minPercent: tier.minPercent, marks: tier.marks },
-          ...sel,
-        })
-      )
-    );
-
-    return created;
+    return DEFAULT_ATTENDANCE_MARKS_CONFIG.map((tier) => ({
+      minPercent: tier.minPercent,
+      marks: tier.marks,
+    }));
   });
 }

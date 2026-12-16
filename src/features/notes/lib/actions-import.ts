@@ -3,7 +3,6 @@
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { getCurrentUserId } from "@/lib/auth";
-import { createExplicitLink } from "./semantic-links";
 import type { FolderType } from "@prisma/client";
 
 type ImportResult = {
@@ -105,34 +104,51 @@ export async function importVaultFiles(files: { name: string; content: string }[
 
     const folderIdMap = new Map<string, string>(); // path -> id
 
+    // Pre-fetch all existing folders for user once to avoid N queries in loop
+    const existingFolders = await prisma.documentFolder.findMany({
+      where: { userId },
+      select: { id: true, name: true, parentId: true },
+    });
+    const folderLookup = new Map<string, string>(
+      existingFolders.map((f) => [`${f.parentId ?? ""}::${f.name}`, f.id])
+    );
+
     for (const folderPath of sortedPaths) {
       const parts = folderPath.split("/");
       const name = parts[parts.length - 1];
       const parentPath = parts.length > 1 ? parts.slice(0, -1).join("/") : null;
-      const parentId = parentPath ? folderIdMap.get(parentPath) : undefined;
+      const parentId = (parentPath ? folderIdMap.get(parentPath) : undefined) || null;
+      const lookupKey = `${parentId ?? ""}::${name}`;
 
-      // Check if folder already exists
-      const existing = await prisma.documentFolder.findFirst({
-        where: { userId, name, parentId: parentId || null },
-      });
-
-      if (existing) {
-        folderIdMap.set(folderPath, existing.id);
+      const existingId = folderLookup.get(lookupKey);
+      if (existingId) {
+        folderIdMap.set(folderPath, existingId);
       } else {
         const folder = await prisma.documentFolder.create({
           data: {
             userId,
             name,
             type: inferFolderType(parts),
-            parentId: parentId || null,
+            parentId,
           },
+          select: { id: true },
         });
         folderIdMap.set(folderPath, folder.id);
+        folderLookup.set(lookupKey, folder.id);
         result.foldersCreated++;
       }
     }
 
-    // 2. Create notes from .md files
+    // 2. Parse markdown files and batch-create notes
+    const preparedNotes: Array<{
+      title: string;
+      content: string;
+      tags: string[];
+      folderId: string | null;
+      isDocumentLibraryEntry: boolean;
+      wikilinks: string[];
+    }> = [];
+
     for (const file of files) {
       if (!file.name.endsWith(".md")) continue;
 
@@ -151,46 +167,73 @@ export async function importVaultFiles(files: { name: string; content: string }[
       const folderParts = getFolderPath(file.name);
       const folderPath = folderParts.join("/");
       const folderId = folderIdMap.get(folderPath) || null;
+      const trimmedBody = body.trim();
 
-      const note = await prisma.note.create({
-        data: {
+      preparedNotes.push({
+        title,
+        content: trimmedBody,
+        tags,
+        folderId,
+        isDocumentLibraryEntry: true,
+        wikilinks: extractWikilinks(trimmedBody),
+      });
+    }
+
+    if (preparedNotes.length > 0) {
+      const createdNotes = await prisma.note.createManyAndReturn({
+        data: preparedNotes.map((n) => ({
           userId,
-          title,
-          content: body.trim(),
-          tags,
-          folderId,
-          isDocumentLibraryEntry: true,
-        },
+          title: n.title,
+          content: n.content,
+          tags: n.tags,
+          folderId: n.folderId,
+          isDocumentLibraryEntry: n.isDocumentLibraryEntry,
+        })),
         select: { id: true },
       });
 
-      result.noteIdMap.set(title, note.id);
-      result.notesCreated++;
+      for (let i = 0; i < preparedNotes.length; i++) {
+        const noteId = createdNotes[i]?.id;
+        if (noteId) {
+          result.noteIdMap.set(preparedNotes[i].title, noteId);
+          result.notesCreated++;
+        }
+      }
     }
 
-    // 3. Resolve wikilinks across all imported notes
-    for (const file of files) {
-      if (!file.name.endsWith(".md")) continue;
+    // 3. Batch-resolve wikilinks across all imported notes
+    const linksToCreate: Array<{
+      sourceId: string;
+      targetId: string;
+      strength: number;
+      linkType: string;
+    }> = [];
 
-      const { frontmatter, body } = parseFrontmatter(file.content);
-      const sourceTitle =
-        (typeof frontmatter.title === "string" ? frontmatter.title : null) ||
-        file.name.replace(/\.md$/, "").split("/").pop() ||
-        "Untitled";
-
-      const sourceId = result.noteIdMap.get(sourceTitle);
+    for (const noteItem of preparedNotes) {
+      const sourceId = result.noteIdMap.get(noteItem.title);
       if (!sourceId) continue;
 
-      const wikilinks = extractWikilinks(body);
-      for (const linkTitle of wikilinks) {
+      for (const linkTitle of noteItem.wikilinks) {
         const targetId = result.noteIdMap.get(linkTitle);
-        if (targetId) {
-          await createExplicitLink(sourceId, targetId);
-          result.linksResolved++;
-        } else {
+        if (targetId && targetId !== sourceId) {
+          linksToCreate.push({
+            sourceId,
+            targetId,
+            strength: 1.0,
+            linkType: "explicit",
+          });
+        } else if (!targetId) {
           result.unresolvedLinks.push(linkTitle);
         }
       }
+    }
+
+    if (linksToCreate.length > 0) {
+      const res = await prisma.noteLink.createMany({
+        data: linksToCreate,
+        skipDuplicates: true,
+      });
+      result.linksResolved = res.count;
     }
 
     revalidatePath("/notes");

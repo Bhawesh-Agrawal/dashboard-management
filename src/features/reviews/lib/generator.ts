@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { askAI } from "@/lib/ai/openrouter";
+import {
+  AIError,
+  chatCompletionWithFallback,
+  type AIProviderName,
+} from "@/lib/ai/openrouter";
 import type { ReviewType } from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import { format } from "date-fns";
@@ -9,6 +13,8 @@ import { fetchReviewData, formatReviewDataSummary, getPeriodBounds } from "./dat
 import type { ParsedReview, ReviewSection, ActionItem, ReviewMetrics } from "./types";
 
 export const FALLBACK_MARKER = "AI synthesis unavailable";
+
+const REVIEW_TIMEOUT_MS = 45_000;
 
 // ─── Fallback when AI fails ────────────────────────────────
 function createFallbackReview(
@@ -54,7 +60,7 @@ const ReviewAiRawSchema = z.object({
   metrics: z.record(z.string(), z.unknown()).optional(),
 });
 
-function parseAIResponse(raw: string): ParsedReview {
+export function parseAIResponse(raw: string): ParsedReview {
   let jsonStr: string | null = null;
 
   const codeBlockMatch = raw.match(/```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/i);
@@ -75,15 +81,15 @@ function parseAIResponse(raw: string): ParsedReview {
   }
 
   // Remove potential trailing commas before closing braces/brackets (common LLM error)
-  const cleanedJsonStr = jsonStr.replace(/,\s*([}\]])/g, '$1');
-  
+  const cleanedJsonStr = jsonStr.replace(/,\s*([}\]])/g, "$1");
+
   let parsed;
   try {
     parsed = JSON.parse(cleanedJsonStr);
   } catch (err) {
     try {
       // Fallback: replace literal control characters with spaces to fix "Bad control character" errors
-      const sanitized = cleanedJsonStr.replace(/[\n\r\t]/g, ' ');
+      const sanitized = cleanedJsonStr.replace(/[\n\r\t]/g, " ");
       parsed = JSON.parse(sanitized);
     } catch (fallbackErr) {
       console.error("Failed to parse JSON, even after sanitization:", fallbackErr);
@@ -102,9 +108,20 @@ function parseAIResponse(raw: string): ParsedReview {
       }))
     : [];
 
+  const summary = String(rawObj.summary || "").trim().slice(0, 2000);
+  const hasSubstantiveSection = sections.some((s) => s.content.trim().length > 0);
+  if (!summary || isFallbackReview(summary) || !hasSubstantiveSection) {
+    throw new Error("AI review output missing summary or substantive sections");
+  }
+
   // Normalize actions
   const validTypes = new Set([
-    "kill", "automate", "focus", "unblock", "experiment", "general",
+    "kill",
+    "automate",
+    "focus",
+    "unblock",
+    "experiment",
+    "general",
   ]);
   const validPriorities = new Set(["high", "medium", "low"]);
 
@@ -113,13 +130,18 @@ function parseAIResponse(raw: string): ParsedReview {
         .filter((a: Record<string, unknown>) => a.text && typeof a.text === "string")
         .map((a: Record<string, unknown>) => ({
           text: String(a.text),
-          type: validTypes.has(String(a.type)) ? String(a.type) as ActionItem["type"] : "general",
-          priority: validPriorities.has(String(a.priority)) ? String(a.priority) as ActionItem["priority"] : "medium",
+          type: validTypes.has(String(a.type))
+            ? (String(a.type) as ActionItem["type"])
+            : "general",
+          priority: validPriorities.has(String(a.priority))
+            ? (String(a.priority) as ActionItem["priority"])
+            : "medium",
         }))
     : [];
 
   // Normalize metrics
-  const rawMetrics = rawObj.metrics && typeof rawObj.metrics === "object" ? rawObj.metrics : {};
+  const rawMetrics =
+    rawObj.metrics && typeof rawObj.metrics === "object" ? rawObj.metrics : {};
   const metrics: ReviewMetrics = {
     tasksCompleted: Number(rawMetrics.tasksCompleted) || 0,
     tasksTotal: Number(rawMetrics.tasksTotal) || 0,
@@ -128,9 +150,12 @@ function parseAIResponse(raw: string): ParsedReview {
     moodAverage: rawMetrics.moodAverage != null ? Number(rawMetrics.moodAverage) : undefined,
     sleepAverage: rawMetrics.sleepAverage != null ? Number(rawMetrics.sleepAverage) : undefined,
     totalSpent: rawMetrics.totalSpent != null ? Number(rawMetrics.totalSpent) : undefined,
-    attendanceRate: rawMetrics.attendanceRate != null ? Number(rawMetrics.attendanceRate) : undefined,
-    deepWorkHours: rawMetrics.deepWorkHours != null ? Number(rawMetrics.deepWorkHours) : undefined,
-    notesCreated: rawMetrics.notesCreated != null ? Number(rawMetrics.notesCreated) : undefined,
+    attendanceRate:
+      rawMetrics.attendanceRate != null ? Number(rawMetrics.attendanceRate) : undefined,
+    deepWorkHours:
+      rawMetrics.deepWorkHours != null ? Number(rawMetrics.deepWorkHours) : undefined,
+    notesCreated:
+      rawMetrics.notesCreated != null ? Number(rawMetrics.notesCreated) : undefined,
     projectsProgress: Array.isArray(rawMetrics.projectsProgress)
       ? rawMetrics.projectsProgress.map((p: Record<string, unknown>) => ({
           name: String(p.name || ""),
@@ -146,11 +171,30 @@ function parseAIResponse(raw: string): ParsedReview {
   };
 
   return {
-    summary: String(rawObj.summary || "").slice(0, 2000),
+    summary,
     sections,
     actions,
     metrics,
   };
+}
+
+function formatFailureReason(err: unknown): string {
+  if (err instanceof AIError) {
+    if (err.code === "not_configured") {
+      return "No AI provider API key is configured. Add OPENROUTER_API_KEY, GEMINI_API_KEY, GROQ_API_KEY, or XAI_API_KEY.";
+    }
+    if (err.code === "rate_limited") {
+      return "All configured AI providers hit rate limits. Please wait a moment or add another backup provider.";
+    }
+    if (err.code === "budget_exceeded") {
+      return "Configured AI provider quota or credit limit was exceeded. Check your provider credits or add a backup key.";
+    }
+    if (err.code === "timeout") {
+      return "AI review generation timed out across all configured providers. Please try again.";
+    }
+    return err.message;
+  }
+  return err instanceof Error ? err.message : "AI review generation failed.";
 }
 
 // ─── Main generator ────────────────────────────────────────
@@ -158,13 +202,21 @@ export async function generateReview(
   userId: string,
   type: ReviewType,
   date: Date,
-  options?: { replaceExisting?: boolean; timezone?: string }
+  options?: {
+    replaceExisting?: boolean;
+    timezone?: string;
+    fetchFn?: typeof fetch;
+  }
 ): Promise<{
   id: string;
   type: ReviewType;
   periodStart: Date;
   periodEnd: Date;
   summary: string;
+  isFallback?: boolean;
+  provider?: AIProviderName;
+  model?: string;
+  failureReason?: string;
 }> {
   const config = getReviewPrompt(type);
   const { periodStart, periodEnd } = getPeriodBounds(type, date, options?.timezone);
@@ -188,20 +240,22 @@ export async function generateReview(
     orderBy: { periodStart: "desc" },
   });
 
-  // For daily reviews, always regenerate to ensure fresh data.
-  // For other types, return existing unless replaceExisting is set.
-  if (existing) {
-    if (options?.replaceExisting || type === "daily") {
-      await prisma.review.delete({ where: { id: existing.id } });
-    } else {
-      return {
-        id: existing.id,
-        type: existing.type,
-        periodStart: existing.periodStart,
-        periodEnd: existing.periodEnd,
-        summary: existing.summary,
-      };
-    }
+  // For daily reviews or failed fallback reviews, regenerate automatically.
+  // For other valid reviews, return existing unless replaceExisting is set.
+  if (
+    existing &&
+    !options?.replaceExisting &&
+    type !== "daily" &&
+    !isFallbackReview(existing.summary)
+  ) {
+    return {
+      id: existing.id,
+      type: existing.type,
+      periodStart: existing.periodStart,
+      periodEnd: existing.periodEnd,
+      summary: existing.summary,
+      isFallback: false,
+    };
   }
 
   // 1. Fetch data
@@ -221,40 +275,105 @@ export async function generateReview(
     },
   ];
 
-  // 3. Call AI
-  const result = await askAI(messages, `review-generation-${type}`, {
-    temperature: config.temperature,
-    maxTokens: config.maxTokens,
-  });
+  // 3. Call AI across configured providers/models with JSON validation & repair
+  let parsed: ParsedReview | null = null;
+  let usedProvider: AIProviderName | undefined;
+  let usedModel: string | undefined;
+  let failureReason: string | undefined;
 
-  // 4. Parse response
-  let parsed: ParsedReview;
-  if (result.ok) {
-    try {
-      parsed = parseAIResponse(result.data);
-    } catch (err) {
-      console.error(`Failed to parse ${type} review JSON:`, err);
-      parsed = createFallbackReview(type, data.periodStart, data.periodEnd);
+  try {
+    const aiResult = await chatCompletionWithFallback(
+      messages,
+      (raw) => parseAIResponse(raw),
+      {
+        temperature: config.temperature,
+        maxTokens: config.maxTokens,
+        timeoutMs: REVIEW_TIMEOUT_MS,
+        responseFormat: { type: "json_object" },
+        fetchFn: options?.fetchFn,
+        repairPrompt:
+          "Your previous response was not valid review JSON with a non-empty summary and sections. Return ONLY a valid JSON object matching the schema (summary, sections, actions, metrics), with no markdown fences or extra commentary.",
+      }
+    );
+    parsed = aiResult.data;
+    usedProvider = aiResult.provider;
+    usedModel = aiResult.model;
+
+    if (
+      parsed.metrics.deepWorkHours == null &&
+      data.focus &&
+      data.focus.totalMinutes > 0
+    ) {
+      parsed.metrics.deepWorkHours = Math.round((data.focus.totalMinutes / 60) * 10) / 10;
     }
-  } else {
-    console.error(`AI generation failed for ${type} review:`, result.error);
-    parsed = createFallbackReview(type, data.periodStart, data.periodEnd);
+  } catch (err) {
+    failureReason = formatFailureReason(err);
+    console.error(`AI generation failed for ${type} review:`, err);
   }
 
-  // 5. Persist
-  const review = await prisma.review.create({
-    data: {
-      userId,
-      type,
-      periodStart: data.periodStart,
-      periodEnd: data.periodEnd,
-      status: "generated",
-      summary: parsed.summary,
-      sections: parsed.sections as unknown as Prisma.InputJsonValue,
-      actions: parsed.actions as unknown as Prisma.InputJsonValue,
-      metrics: parsed.metrics as unknown as Prisma.InputJsonValue,
-    },
-  });
+  // 4. Persist (preserve valid existing reviews if regeneration failed)
+  if (!parsed) {
+    if (existing) {
+      return {
+        id: existing.id,
+        type: existing.type,
+        periodStart: existing.periodStart,
+        periodEnd: existing.periodEnd,
+        summary: existing.summary,
+        isFallback: isFallbackReview(existing.summary),
+        failureReason,
+      };
+    }
+
+    const fallback = createFallbackReview(type, data.periodStart, data.periodEnd);
+    const review = await prisma.review.create({
+      data: {
+        userId,
+        type,
+        periodStart: data.periodStart,
+        periodEnd: data.periodEnd,
+        status: "generated",
+        summary: fallback.summary,
+        sections: fallback.sections as unknown as Prisma.InputJsonValue,
+        actions: fallback.actions as unknown as Prisma.InputJsonValue,
+        metrics: fallback.metrics as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    return {
+      id: review.id,
+      type: review.type,
+      periodStart: review.periodStart,
+      periodEnd: review.periodEnd,
+      summary: review.summary,
+      isFallback: true,
+      failureReason,
+    };
+  }
+
+  const reviewPayload = {
+    periodStart: data.periodStart,
+    periodEnd: data.periodEnd,
+    status: "generated" as const,
+    viewedAt: null,
+    summary: parsed.summary,
+    sections: parsed.sections as unknown as Prisma.InputJsonValue,
+    actions: parsed.actions as unknown as Prisma.InputJsonValue,
+    metrics: parsed.metrics as unknown as Prisma.InputJsonValue,
+  };
+
+  const review = existing
+    ? await prisma.review.update({
+        where: { id: existing.id },
+        data: reviewPayload,
+      })
+    : await prisma.review.create({
+        data: {
+          userId,
+          type,
+          ...reviewPayload,
+        },
+      });
 
   return {
     id: review.id,
@@ -262,5 +381,8 @@ export async function generateReview(
     periodStart: review.periodStart,
     periodEnd: review.periodEnd,
     summary: review.summary,
+    isFallback: false,
+    provider: usedProvider,
+    model: usedModel,
   };
 }

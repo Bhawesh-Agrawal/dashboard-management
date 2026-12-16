@@ -62,7 +62,9 @@ export async function updateCourse(
 
   const updatedCourse = await prisma.course.update({ where: { id }, data });
   revalidatePath("/semesters");
+  revalidatePath(`/semesters/${course.semesterId}`);
   revalidatePath(`/courses/${id}`);
+  revalidatePath("/today");
   return updatedCourse;
 }
 
@@ -113,6 +115,8 @@ export async function updateAttendanceMode(
 
   const updatedCourse = await prisma.course.update({ where: { id }, data: updateData });
   revalidatePath("/semesters");
+  revalidatePath(`/semesters/${course.semesterId}`);
   revalidatePath(`/courses/${id}`);
+  revalidatePath("/today");
   return updatedCourse;
 }

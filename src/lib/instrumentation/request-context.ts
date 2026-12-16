@@ -74,3 +74,32 @@ export function emitRequestLog(ctx: RequestContext, status?: number) {
   });
   process.stdout.write(line + "\n");
 }
+
+/**
+ * Runs a Route Handler inside a request-scoped timing context, emits a structured
+ * stdout timing log, and attaches a `Server-Timing` header to the Response.
+ */
+export async function withRequestTiming<T extends Response>(
+  fn: () => Promise<T>
+): Promise<T> {
+  const ctx = createRequestContext();
+  return requestContextStorage.run(ctx, async () => {
+    let status = 500;
+    try {
+      const response = await fn();
+      status = response.status;
+      const totalMs = Date.now() - ctx.startMs;
+      try {
+        response.headers.set(
+          "Server-Timing",
+          `db;dur=${Math.round(ctx.dbTimeMs)};desc="${ctx.dbQueryCount} queries", total;dur=${totalMs}`
+        );
+      } catch {
+        // Ignore immutable headers if any
+      }
+      return response;
+    } finally {
+      emitRequestLog(ctx, status);
+    }
+  });
+}

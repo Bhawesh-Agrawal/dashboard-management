@@ -108,7 +108,7 @@ export function ReviewMetricsDisplay({
           <MetricRow label="Sleep" value={`${metrics.sleepAverage.toFixed(1)}h`} />
         )}
         {metrics.deepWorkHours != null && (
-          <MetricRow label="Deep Work" value={`${metrics.deepWorkHours}h`} />
+          <MetricRow label="Deep Work" value={`${metrics.deepWorkHours.toFixed(1)}h`} />
         )}
         {metrics.attendanceRate != null && (
           <MetricRow label="Attendance" value={`${Math.round(metrics.attendanceRate)}%`} />

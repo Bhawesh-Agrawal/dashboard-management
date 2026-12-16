@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { createRoutine } from "@/features/routines/lib/actions";
+import { useCreateRoutine } from "@/lib/sync/hooks";
 import { DAY_NAMES } from "@/lib/constants";
 import {
   Dialog,
@@ -16,6 +16,7 @@ export function CreateRoutineDialog() {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [selectedDays, setSelectedDays] = useState<string[]>([]);
+  const createRoutineOffline = useCreateRoutine();
 
   function toggleDay(day: string) {
     setSelectedDays((prev) =>
@@ -28,11 +29,11 @@ export function CreateRoutineDialog() {
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await createRoutine({
+    await createRoutineOffline({
       name: formData.get("name") as string,
       timeOfDay: formData.get("timeOfDay") as "morning" | "afternoon" | "evening" | "anytime",
       specificTime: (formData.get("specificTime") as string) || undefined,
-      activeDays: selectedDays as ("MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN")[],
+      activeDays: selectedDays,
     });
 
     setLoading(false);

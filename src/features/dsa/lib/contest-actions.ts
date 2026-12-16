@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { assertDsaContestOwner, requireDsaUserId } from "./ownership";
 import { DsaContestInputSchema } from "./schemas";
 import { dsaParseDate } from "./time";
+import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
 
 const ValidatedContestSchema = DsaContestInputSchema.refine(
   (d) => d.problemsSolved <= d.problemsAttempted,
@@ -26,9 +27,11 @@ function cleanOpt(val: string | null | undefined): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
-function revalidateContestPaths() {
+function revalidateContestPaths(userId: string) {
+  invalidateActivityStreakCache(userId);
   revalidatePath("/dsa/contests");
   revalidatePath("/dsa/report");
+  revalidatePath("/today");
 }
 
 export async function createDsaContest(
@@ -51,7 +54,7 @@ export async function createDsaContest(
     },
   });
 
-  revalidateContestPaths();
+  revalidateContestPaths(userId);
   return { ok: true, contest };
 }
 
@@ -76,7 +79,7 @@ export async function updateDsaContest(
     },
   });
 
-  revalidateContestPaths();
+  revalidateContestPaths(userId);
   return { ok: true, contest };
 }
 
@@ -88,6 +91,6 @@ export async function deleteDsaContest(
   await assertDsaContestOwner(userId, validated.id);
 
   await prisma.dsaContest.delete({ where: { id: validated.id } });
-  revalidateContestPaths();
+  revalidateContestPaths(userId);
   return { ok: true };
 }

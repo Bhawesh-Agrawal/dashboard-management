@@ -5,6 +5,7 @@ import {
   recordExternalFetch,
   emitRequestLog,
   requestContextStorage,
+  withRequestTiming,
 } from "../request-context";
 
 describe("request-context instrumentation", () => {
@@ -80,5 +81,22 @@ describe("request-context instrumentation", () => {
     ].join(", ");
     expect(header).toContain("db;desc");
     expect(header).toContain("dur=45");
+  });
+
+  it("withRequestTiming attaches Server-Timing header and emits log", async () => {
+    const res = await withRequestTiming(async () => {
+      recordDbQuery(12);
+      recordDbQuery(8);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    expect(res.status).toBe(200);
+    const timing = res.headers.get("Server-Timing") ?? "";
+    expect(timing).toContain('desc="2 queries"');
+    expect(timing).toContain("db;dur=20");
+    expect(stdoutSpy).toHaveBeenCalledOnce();
+    const logged = JSON.parse((stdoutSpy.mock.calls[0][0] as string).trim());
+    expect(logged.dbQueries).toBe(2);
+    expect(logged.status).toBe(200);
   });
 });

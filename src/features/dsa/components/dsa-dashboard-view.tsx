@@ -21,6 +21,7 @@ import { setDsaCurrentTopic, setDsaTodayProblems } from "../lib/topic-actions";
 import { AttemptLogSheet, type AttemptSheetTarget } from "./attempt-log-sheet";
 import { DsaProgrammeSettingsCard } from "./dsa-programme-settings-card";
 import { DsaImportCard } from "./dsa-import-card";
+import { StartFocusTrigger } from "@/features/focus/components/start-focus-trigger";
 
 export function DsaDashboardView({
   data,
@@ -211,6 +212,17 @@ export function DsaDashboardView({
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              <StartFocusTrigger
+                variant="button"
+                buttonLabel="Start Focus"
+                targetType="dsa"
+                dsaTopicId={data.studyToday.currentTopic?.id}
+                label={
+                  data.studyToday.currentTopic
+                    ? `DSA · ${data.studyToday.currentTopic.name}`
+                    : "DSA Practice"
+                }
+              />
               {data.studyToday.availableProblems.length > 0 && (
                 <Button
                   type="button"

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
 import { getUserTimezone } from "@/lib/timezone-server";
 import { getBriefUserConfig } from "@/features/briefs/lib/settings";
+import { ensureProfilesForOwner } from "@/features/partner/lib/actor";
 
 export type ExtendedSyncTable =
   | "tasks"
@@ -56,6 +57,8 @@ export async function fetchSyncPayload(
     domains,
     timezone,
     briefConfig,
+    ownerProfiles,
+    partnerReactions,
   ] = await Promise.all([
     prisma.task.findMany({
       where: {
@@ -297,6 +300,17 @@ export async function fetchSyncPayload(
 
     getUserTimezone(userId),
     getBriefUserConfig(userId),
+    ensureProfilesForOwner(userId).catch(() => null),
+    prisma.partnerReaction
+      .findMany({
+        where: {
+          ownerUserId: userId,
+          ...(hasValidSince ? { createdAt: { gte: sinceDate } } : {}),
+        },
+        orderBy: { createdAt: "desc" },
+        take: 80,
+      })
+      .catch(() => []),
   ]);
 
   const deleted: Record<string, string[]> = {};
@@ -309,6 +323,10 @@ export async function fetchSyncPayload(
     tasks: tasks.map((t) => ({
       id: t.id,
       userId: t.userId,
+      profileId: t.profileId,
+      shareWithPartner: t.shareWithPartner,
+      scheduledStart: t.scheduledStart,
+      scheduledEnd: t.scheduledEnd,
       title: t.title,
       notes: t.notes,
       dueDate: t.dueDate?.toISOString() ?? null,
@@ -387,6 +405,13 @@ export async function fetchSyncPayload(
     routines: routines.map((r) => ({
       id: r.id,
       userId: r.userId,
+      profileId: r.profileId,
+      kind: r.kind,
+      icon: r.icon,
+      color: r.color,
+      targetValue: r.targetValue,
+      unit: r.unit,
+      shareWithPartner: r.shareWithPartner,
       name: r.name,
       timeOfDay: r.timeOfDay,
       specificTime: r.specificTime,
@@ -418,6 +443,7 @@ export async function fetchSyncPayload(
       id: rc.id,
       routineId: rc.routineId,
       date: rc.date.toISOString().split("T")[0],
+      value: rc.value,
       completedAt: rc.completedAt.toISOString(),
     })),
 
@@ -574,6 +600,8 @@ export async function fetchSyncPayload(
     focusSessions: focusSessions.map((f) => ({
       id: f.id,
       userId: f.userId,
+      profileId: f.profileId,
+      shareWithPartner: f.shareWithPartner,
       mode: f.mode,
       targetType: f.targetType,
       status: f.status,
@@ -681,6 +709,47 @@ export async function fetchSyncPayload(
       },
     ],
 
+    personProfiles: ownerProfiles
+      ? [ownerProfiles.primary].map((p) => ({
+          id: p.id,
+          ownerUserId: p.ownerUserId,
+          slot: p.slot,
+          appMode: p.appMode,
+          displayName: p.displayName,
+          username: p.username,
+          avatarUrl: p.avatarUrl,
+          bio: p.bio,
+          accentColor: p.accentColor,
+          identityColor: p.identityColor,
+          themeMode: p.themeMode,
+          timezone: p.timezone,
+          dailyTodoGoal: p.dailyTodoGoal,
+          dailyHabitGoal: p.dailyHabitGoal,
+          dailyFocusGoalMin: p.dailyFocusGoalMin,
+          pomodoroWorkMin: p.pomodoroWorkMin,
+          shortBreakMin: p.shortBreakMin,
+          longBreakMin: p.longBreakMin,
+          soundEnabled: p.soundEnabled,
+          autoStartBreaks: p.autoStartBreaks,
+          shareTodos: p.shareTodos,
+          shareRoutines: p.shareRoutines,
+          shareHabits: p.shareHabits,
+          shareLiveFocus: p.shareLiveFocus,
+          updatedAt: p.updatedAt.toISOString(),
+        }))
+      : [],
+
+    partnerReactions: partnerReactions.map((r) => ({
+      id: r.id,
+      fromProfileId: r.fromProfileId,
+      toProfileId: r.toProfileId,
+      targetType: r.targetType,
+      targetId: r.targetId,
+      emoji: r.emoji,
+      message: r.message,
+      createdAt: r.createdAt.toISOString(),
+    })),
+
     deleted,
     serverCursor,
     fetchedAt: serverCursor,
@@ -737,12 +806,22 @@ export async function handleSyncUpsert(
             ? { completedAt: null }
             : {};
 
+      const ownerProfiles = await ensureProfilesForOwner(userId);
+      const activeProfileId = ownerProfiles.primary.id;
+
       const taskUpdateData = {
         ...(typeof taskData.title === "string" && taskData.title.length > 0
           ? { title: taskData.title }
           : {}),
-        notes: taskData.notes as string | undefined,
-        dueDate: taskData.dueDate ? new Date(taskData.dueDate as string) : undefined,
+        notes: taskData.notes as string | null | undefined,
+        dueDate:
+          taskData.dueDate === null
+            ? null
+            : taskData.dueDate
+              ? new Date(taskData.dueDate as string)
+              : undefined,
+        scheduledStart: taskData.scheduledStart as string | null | undefined,
+        scheduledEnd: taskData.scheduledEnd as string | null | undefined,
         priority: taskData.priority as number | undefined,
         status: taskData.status as "open" | "done" | undefined,
         courseId: (taskData.courseId as string) ?? undefined,
@@ -751,6 +830,7 @@ export async function handleSyncUpsert(
         starred: taskData.starred as boolean | undefined,
         estimatedDuration: taskData.estimatedDuration as number | undefined,
         sortPriority: taskData.sortPriority as number | undefined,
+        shareWithPartner: taskData.shareWithPartner as boolean | undefined,
         ...completedAtUpdate,
       };
 
@@ -774,6 +854,10 @@ export async function handleSyncUpsert(
         create: {
           id: id as string,
           userId,
+          profileId: (taskData.profileId as string | undefined) ?? activeProfileId,
+          shareWithPartner: (taskData.shareWithPartner as boolean | undefined) ?? false,
+          scheduledStart: (taskData.scheduledStart as string | null | undefined) ?? null,
+          scheduledEnd: (taskData.scheduledEnd as string | null | undefined) ?? null,
           title: taskData.title,
           notes: taskData.notes as string | undefined,
           dueDate: taskData.dueDate ? new Date(taskData.dueDate as string) : null,
@@ -932,11 +1016,21 @@ export async function handleSyncUpsert(
 
     case "routines": {
       const { id, dirty: _dirtyR, _deleted: _deletedR, ...routineData } = data;
+      const ownerProfiles = await ensureProfilesForOwner(userId);
+      const activeProfileId = ownerProfiles.primary.id;
+
       const routine = await prisma.routine.upsert({
         where: { id: id as string },
         create: {
           id: id as string,
           userId,
+          profileId: (routineData.profileId as string | undefined) ?? activeProfileId,
+          kind: (routineData.kind as "daily_task" | "habit" | undefined) ?? "daily_task",
+          icon: (routineData.icon as string | null | undefined) ?? null,
+          color: (routineData.color as string | null | undefined) ?? null,
+          targetValue: (routineData.targetValue as number | null | undefined) ?? null,
+          unit: (routineData.unit as string | null | undefined) ?? null,
+          shareWithPartner: (routineData.shareWithPartner as boolean | undefined) ?? true,
           name: routineData.name as string,
           timeOfDay: (routineData.timeOfDay as never) ?? "morning",
           specificTime: routineData.specificTime as string | undefined,
@@ -947,7 +1041,15 @@ export async function handleSyncUpsert(
           flowTrigger: routineData.flowTrigger as string | undefined,
         },
         update: {
-          name: routineData.name as string,
+          ...(typeof routineData.name === "string" && routineData.name.length > 0
+            ? { name: routineData.name }
+            : {}),
+          kind: routineData.kind as "daily_task" | "habit" | undefined,
+          icon: routineData.icon as string | null | undefined,
+          color: routineData.color as string | null | undefined,
+          targetValue: routineData.targetValue as number | null | undefined,
+          unit: routineData.unit as string | null | undefined,
+          shareWithPartner: routineData.shareWithPartner as boolean | undefined,
           timeOfDay: routineData.timeOfDay as never,
           specificTime: routineData.specificTime as string | undefined,
           streakGoal: routineData.streakGoal as number | undefined,
@@ -1020,10 +1122,11 @@ export async function handleSyncUpsert(
       const completedAt = data.completedAt
         ? new Date(data.completedAt as string)
         : now;
+      const value = typeof data.value === "number" ? data.value : 1;
       await prisma.routineCompletion.upsert({
         where: { routineId_date: { routineId, date: dateObj } },
-        create: { routineId, date: dateObj, completedAt },
-        update: { completedAt },
+        create: { routineId, date: dateObj, value, completedAt },
+        update: { value, completedAt },
       });
       return { updatedAt: completedAt.toISOString() };
     }

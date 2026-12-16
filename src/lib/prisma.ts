@@ -77,10 +77,10 @@ function createPrismaClient() {
     globalForPrisma.pgPool ??
     new pg.Pool({
       connectionString,
-      max: 15,
-      connectionTimeoutMillis: 5_000,
+      max: 6,
+      connectionTimeoutMillis: 20_000,
       idleTimeoutMillis: 30_000,
-      statement_timeout: 15_000,
+      statement_timeout: 20_000,
       ssl: buildPgSslConfig(connectionString),
     });
 
@@ -94,7 +94,12 @@ function createPrismaClient() {
 // Prevent multiple Prisma Client instances in dev (hot-reload leak),
 // while invalidating stale cached instances if `prisma generate` added new models.
 const cachedPrisma = globalForPrisma.prisma;
-const hasCurrentModels = cachedPrisma != null && "dsaSettings" in cachedPrisma;
+const hasCurrentModels =
+  cachedPrisma != null &&
+  "dsaSettings" in cachedPrisma &&
+  "personProfile" in cachedPrisma &&
+  "partnerReaction" in cachedPrisma &&
+  "partnership" in cachedPrisma;
 
 export const prisma: ReturnType<typeof createPrismaClient> = hasCurrentModels
   ? cachedPrisma

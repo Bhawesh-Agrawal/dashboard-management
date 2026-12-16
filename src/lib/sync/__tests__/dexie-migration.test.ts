@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { db, upgradeV2ToV3 } from "../db";
 
-describe("Dexie version bump and migration (v2 -> v3 -> v4 -> v5)", () => {
-  it("has database schema bumped to version 5 with syncMeta, outbox, and read-model tables", () => {
-    expect(db.verno).toBe(5);
+describe("Dexie version bump and migration (v2 -> v3 -> v4 -> v5 -> v6)", () => {
+  it("has database schema bumped to version 6 with syncMeta, outbox, read-model, and partner tables", () => {
+    expect(db.verno).toBe(6);
     const expectedStores = [
       "syncMeta",
       "outbox",
@@ -23,6 +23,8 @@ describe("Dexie version bump and migration (v2 -> v3 -> v4 -> v5)", () => {
       "tripSegments",
       "userPrefs",
       "googleCalendarEvents",
+      "personProfiles",
+      "partnerReactions",
     ];
     for (const storeName of expectedStores) {
       expect(db.tables.find((t) => t.name === storeName)).toBeDefined();

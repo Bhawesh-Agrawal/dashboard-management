@@ -15,6 +15,18 @@ import { useCallback } from "react";
 
 // ─── Read hooks (live queries from Dexie) ──────────────────
 
+async function getPartnerProfileId(): Promise<string | null> {
+  if (!("personProfiles" in db) || typeof db.personProfiles?.toArray !== "function") {
+    return null;
+  }
+  try {
+    const profiles = await db.personProfiles.toArray();
+    return profiles.find((p) => p.slot === "partner")?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function useTasks(filters?: {
   courseId?: string;
   projectId?: string;
@@ -22,6 +34,7 @@ export function useTasks(filters?: {
   starred?: boolean;
 }): SyncTask[] {
   const tasks = useLiveQuery(async () => {
+    const partnerProfileId = await getPartnerProfileId();
     let collection = db.tasks.where("_deleted").equals(0);
 
     if (filters?.status && filters.status !== "all") {
@@ -30,6 +43,7 @@ export function useTasks(filters?: {
       const all = await collection.toArray();
       return all
         .filter((t) => t._deleted === 0)
+        .filter((t) => !partnerProfileId || t.profileId !== partnerProfileId)
         .filter((t) => !filters?.courseId || t.courseId === filters.courseId)
         .filter((t) => !filters?.projectId || t.projectId === filters.projectId)
         .filter((t) => filters?.starred === undefined || t.starred === filters.starred)
@@ -38,6 +52,7 @@ export function useTasks(filters?: {
 
     const all = await collection.toArray();
     return all
+      .filter((t) => !partnerProfileId || t.profileId !== partnerProfileId)
       .filter((t) => !filters?.courseId || t.courseId === filters.courseId)
       .filter((t) => !filters?.projectId || t.projectId === filters.projectId)
       .filter((t) => filters?.status === "all" || !filters?.status || t.status === filters.status)
@@ -58,16 +73,29 @@ export function useTaskById(id: string): SyncTask | undefined {
 
 export function useOpenTasks(): SyncTask[] {
   return useLiveQuery(async () => {
-    const tasks = await db.tasks.where("status").equals("open").toArray();
-    return tasks.filter((t) => t._deleted === 0).sort(taskSort);
+    const [tasks, partnerProfileId] = await Promise.all([
+      db.tasks.where("status").equals("open").toArray(),
+      getPartnerProfileId(),
+    ]);
+    return tasks
+      .filter((t) => t._deleted === 0 && (!partnerProfileId || t.profileId !== partnerProfileId))
+      .sort(taskSort);
   }) ?? [];
 }
 
 export function useStarredTasks(): SyncTask[] {
   return useLiveQuery(async () => {
-    const tasks = await db.tasks.where("starred").equals(1).toArray();
+    const [tasks, partnerProfileId] = await Promise.all([
+      db.tasks.where("starred").equals(1).toArray(),
+      getPartnerProfileId(),
+    ]);
     return tasks
-      .filter((t) => t._deleted === 0 && t.status === "open")
+      .filter(
+        (t) =>
+          t._deleted === 0 &&
+          t.status === "open" &&
+          (!partnerProfileId || t.profileId !== partnerProfileId)
+      )
       .sort(taskSort)
       .slice(0, 3);
   }) ?? [];
@@ -132,7 +160,11 @@ export function useNoteById(id: string): SyncNote | undefined {
 
 export function useRoutines(): SyncRoutine[] {
   return useLiveQuery(async () => {
-    return db.routines.where("_deleted").equals(0).toArray();
+    const [routines, partnerProfileId] = await Promise.all([
+      db.routines.where("_deleted").equals(0).toArray(),
+      getPartnerProfileId(),
+    ]);
+    return routines.filter((r) => !partnerProfileId || r.profileId !== partnerProfileId);
   }) ?? [];
 }
 

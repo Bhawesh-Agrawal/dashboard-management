@@ -5,6 +5,10 @@ import Dexie, { type Table } from "dexie";
 export interface SyncTask {
   id: string;
   userId: string | null;
+  profileId?: string | null;
+  shareWithPartner?: boolean;
+  scheduledStart?: string | null;
+  scheduledEnd?: string | null;
   title: string;
   notes: string | null;
   dueDate: string | null; // ISO string
@@ -94,6 +98,13 @@ export interface SyncNote {
 export interface SyncRoutine {
   id: string;
   userId: string | null;
+  profileId?: string | null;
+  kind?: "daily_task" | "habit";
+  icon?: string | null;
+  color?: string | null;
+  targetValue?: number | null;
+  unit?: string | null;
+  shareWithPartner?: boolean;
   name: string;
   timeOfDay: string;
   specificTime: string | null;
@@ -132,6 +143,7 @@ export interface SyncRoutineCompletion {
   id: string;
   routineId: string;
   date: string; // ISO date string (YYYY-MM-DD)
+  value?: number;
   completedAt: string;
 }
 
@@ -316,6 +328,8 @@ export interface SyncDsaSettings {
 export interface SyncFocusSession {
   id: string;
   userId: string;
+  profileId?: string | null;
+  shareWithPartner?: boolean;
   mode: string;
   targetType: string;
   status: string;
@@ -427,6 +441,45 @@ export interface SyncGoogleCalendarEvent {
   isAllDay: boolean;
 }
 
+export interface SyncPersonProfile {
+  id: string;
+  ownerUserId: string;
+  slot: "primary" | "partner";
+  appMode: "full" | "partner_lite";
+  displayName: string;
+  username: string | null;
+  avatarUrl: string | null;
+  bio: string | null;
+  accentColor: string | null;
+  identityColor: string | null;
+  themeMode: string;
+  timezone: string;
+  dailyTodoGoal: number;
+  dailyHabitGoal: number;
+  dailyFocusGoalMin: number;
+  pomodoroWorkMin: number;
+  shortBreakMin: number;
+  longBreakMin: number;
+  soundEnabled: boolean;
+  autoStartBreaks: boolean;
+  shareTodos: boolean;
+  shareRoutines: boolean;
+  shareHabits: boolean;
+  shareLiveFocus: boolean;
+  updatedAt: string;
+}
+
+export interface SyncPartnerReaction {
+  id: string;
+  fromProfileId: string;
+  toProfileId: string;
+  targetType: "task" | "routine_completion" | "focus_session";
+  targetId: string;
+  emoji: string;
+  message: string | null;
+  createdAt: string;
+}
+
 // ─── Database ──────────────────────────────────────────────
 
 class SyncDatabase extends Dexie {
@@ -460,6 +513,9 @@ class SyncDatabase extends Dexie {
   tripSegments!: Table<SyncTripSegment, string>;
   userPrefs!: Table<SyncUserPrefs, string>;
   googleCalendarEvents!: Table<SyncGoogleCalendarEvent, string>;
+  // Partner companion tables (v6)
+  personProfiles!: Table<SyncPersonProfile, string>;
+  partnerReactions!: Table<SyncPartnerReaction, string>;
 
   constructor() {
     super("AcademicCommandCenter");
@@ -504,6 +560,14 @@ class SyncDatabase extends Dexie {
       tripSegments: "id, tripId, userId, departAt",
       userPrefs: "id, userId",
       googleCalendarEvents: "id, dateTime",
+    });
+
+    this.version(6).stores({
+      tasks: "id, userId, profileId, status, courseId, projectId, starred, dirty, _deleted, [userId+status], [userId+courseId]",
+      routines: "id, userId, profileId, kind, dirty, _deleted",
+      focusSessions: "id, userId, profileId, status, localDate",
+      personProfiles: "id, ownerUserId, slot",
+      partnerReactions: "id, targetType, targetId, fromProfileId, createdAt",
     });
   }
 }

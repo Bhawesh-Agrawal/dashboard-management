@@ -18,7 +18,12 @@ export async function GET(request: NextRequest) {
       }
       console.error("[Sync Delta] Failed:", error);
       return NextResponse.json(
-        { error: "Failed to fetch delta sync data" },
+        {
+          error: "Failed to fetch delta sync data",
+          ...(process.env.NODE_ENV !== "production" && error instanceof Error
+            ? { detail: error.message }
+            : {}),
+        },
         { status: 500 }
       );
     }

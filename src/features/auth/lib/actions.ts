@@ -33,15 +33,54 @@ export async function signup(formData: FormData) {
 
   const supabase = await createClient();
 
+  const rawAppMode = formData.get("appMode");
+  const preferredAppMode = rawAppMode === "partner_lite" ? "partner_lite" : "full";
+  const displayName = (formData.get("displayName") as string | null)?.trim() || undefined;
+
   const data = {
     email: formData.get("email") as string,
     password: formData.get("password") as string,
+    ...(rawAppMode || displayName
+      ? {
+          options: {
+            data: {
+              preferred_app_mode: preferredAppMode,
+              ...(displayName ? { display_name: displayName } : {}),
+            },
+          },
+        }
+      : {}),
   };
 
-  const { error } = await supabase.auth.signUp(data);
+  const { data: signedUp, error } = await supabase.auth.signUp(data);
 
   if (error) {
     redirect("/signup?error=" + encodeURIComponent(error.message));
+  }
+
+  if (signedUp?.user?.id && signedUp.session) {
+    // Auto-confirmed session: initialize profile immediately with chosen mode
+    const { prisma } = await import("@/lib/prisma");
+    await prisma.personProfile
+      .upsert({
+        where: {
+          ownerUserId_slot: { ownerUserId: signedUp.user.id, slot: "primary" },
+        },
+        create: {
+          ownerUserId: signedUp.user.id,
+          slot: "primary",
+          appMode: preferredAppMode,
+          displayName: displayName || "Me",
+          identityColor: preferredAppMode === "partner_lite" ? "#F06A4E" : "#2563EB",
+          accentColor: preferredAppMode === "partner_lite" ? "#F06A4E" : "#18181B",
+        },
+        update: {
+          appMode: preferredAppMode,
+          ...(displayName ? { displayName } : {}),
+        },
+      })
+      .catch(() => {});
+    redirect(preferredAppMode === "partner_lite" ? "/p" : "/today");
   }
 
   redirect("/login?message=" + encodeURIComponent("Check your email for a confirmation link."));

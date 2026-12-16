@@ -93,6 +93,46 @@ export function subscribeToRealtime(): () => void {
       { event: "DELETE", schema: "public", table: "events" },
       (payload) => syncManager.handleRealtimeEvent("events", "DELETE", payload.old as Record<string, unknown>)
     )
+    .on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "focus_sessions" },
+      (payload) => syncManager.handleRealtimeAuxiliaryEvent("focusSessions", "INSERT", payload.new as Record<string, unknown>)
+    )
+    .on(
+      "postgres_changes",
+      { event: "UPDATE", schema: "public", table: "focus_sessions" },
+      (payload) => syncManager.handleRealtimeAuxiliaryEvent("focusSessions", "UPDATE", payload.new as Record<string, unknown>)
+    )
+    .on(
+      "postgres_changes",
+      { event: "DELETE", schema: "public", table: "focus_sessions" },
+      (payload) => syncManager.handleRealtimeAuxiliaryEvent("focusSessions", "DELETE", payload.old as Record<string, unknown>)
+    )
+    .on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "routine_completions" },
+      (payload) => syncManager.handleRealtimeAuxiliaryEvent("routineCompletions", "INSERT", payload.new as Record<string, unknown>)
+    )
+    .on(
+      "postgres_changes",
+      { event: "UPDATE", schema: "public", table: "routine_completions" },
+      (payload) => syncManager.handleRealtimeAuxiliaryEvent("routineCompletions", "UPDATE", payload.new as Record<string, unknown>)
+    )
+    .on(
+      "postgres_changes",
+      { event: "DELETE", schema: "public", table: "routine_completions" },
+      (payload) => syncManager.handleRealtimeAuxiliaryEvent("routineCompletions", "DELETE", payload.old as Record<string, unknown>)
+    )
+    .on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "partner_reactions" },
+      (payload) => syncManager.handleRealtimeAuxiliaryEvent("partnerReactions", "INSERT", payload.new as Record<string, unknown>)
+    )
+    .on(
+      "postgres_changes",
+      { event: "UPDATE", schema: "public", table: "person_profiles" },
+      (payload) => syncManager.handleRealtimeAuxiliaryEvent("personProfiles", "UPDATE", payload.new as Record<string, unknown>)
+    )
     .subscribe();
 
   return () => {

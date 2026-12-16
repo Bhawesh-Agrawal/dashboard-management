@@ -30,6 +30,7 @@ import {
   Plane,
   FileText as BriefIcon,
   Timer,
+  Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -171,6 +172,14 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Routines",
     href: "/routines",
     icon: Repeat,
+    group: "tools",
+    appearsIn: ["more", "sidebar", "palette"],
+  },
+  {
+    id: "partner",
+    label: "Partner",
+    href: "/partner",
+    icon: Users,
     group: "tools",
     appearsIn: ["more", "sidebar", "palette"],
   },

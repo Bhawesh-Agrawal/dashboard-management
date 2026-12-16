@@ -79,11 +79,13 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // Allow access to auth routes
+  // Allow access to auth routes & invite join routes
   if (
     pathname.startsWith("/login") ||
     pathname.startsWith("/signup") ||
-    pathname.startsWith("/auth")
+    pathname.startsWith("/auth") ||
+    pathname.startsWith("/partner/join") ||
+    pathname === "/api/partner/join-signup"
   ) {
     // If already logged in, redirect away from login/signup to app
     if (user && (pathname === "/login" || pathname === "/signup")) {

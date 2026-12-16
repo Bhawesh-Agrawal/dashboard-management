@@ -1,0 +1,983 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  BarChart3,
+  CheckCircle2,
+  Flame,
+  Sparkles,
+  Target,
+  Timer,
+  Users,
+} from "lucide-react";
+import { addDaysToDateStr, getTodayInTimezone } from "@/lib/timezone";
+import { cn } from "@/lib/utils";
+import {
+  buildCompletionsLookup,
+  computePartnerHeatmaps,
+  computePersonDailySummary,
+  type HeatmapCategoryFilter,
+} from "../lib/analytics-pure";
+import type {
+  PartnerFocusSessionItem,
+  PartnerProfileSummary,
+  PartnerRoutineCompletionItem,
+  PartnerRoutineItem,
+  PartnerTaskItem,
+} from "../types";
+import { PartnerAvatar } from "./partner-avatar";
+import { SketchCharacter, resolveSketchKey } from "./sketch-illustrations";
+
+interface PartnerStatsViewProps {
+  activeProfile: PartnerProfileSummary;
+  otherProfile: PartnerProfileSummary;
+  partnerConnected?: boolean;
+  tasks: PartnerTaskItem[];
+  routines: PartnerRoutineItem[];
+  routineCompletions: PartnerRoutineCompletionItem[];
+  focusSessions: PartnerFocusSessionItem[];
+  onOpenSettings?: () => void;
+  onCheer: (
+    targetType: "task" | "routine_completion" | "focus_session",
+    targetId: string
+  ) => Promise<void>;
+}
+
+// Warm dual-tone shades of espresso, caramel & latte for GitHub-style heatmaps
+const HEATMAP_STEPS_PRIMARY = [
+  "rgba(120,101,89,0.16)",
+  "#E5D8C8",
+  "#C7A889",
+  "#8C5E3C",
+  "#432E22",
+];
+const HEATMAP_STEPS_PARTNER = [
+  "rgba(120,101,89,0.16)",
+  "#EBD6C9",
+  "#D49F7E",
+  "#A96444",
+  "#6B3721",
+];
+const HEATMAP_STEPS_DUO = [
+  "rgba(120,101,89,0.16)",
+  "#E5D8C8",
+  "#B58E6D",
+  "#6D4B37",
+  "#3B261B",
+];
+
+function pickBucketColor(count: number, palette: string[]): string {
+  if (count <= 0) return palette[0];
+  if (count === 1) return palette[1];
+  if (count <= 3) return palette[2];
+  if (count <= 5) return palette[3];
+  return palette[4];
+}
+
+function GoalRing({
+  label,
+  current,
+  target,
+  unit,
+  color,
+}: {
+  label: string;
+  current: number;
+  target: number;
+  unit?: string;
+  color: string;
+}) {
+  const pct = target > 0 ? Math.min(100, Math.round((current / target) * 100)) : 0;
+  const r = 24;
+  const c = 2 * Math.PI * r;
+  const offset = c * (1 - pct / 100);
+
+  return (
+    <div className="flex flex-col items-center rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3 text-center">
+      <div className="relative h-14 w-14 flex items-center justify-center">
+        <svg className="h-full w-full -rotate-90" viewBox="0 0 60 60">
+          <circle
+            cx="30"
+            cy="30"
+            r={r}
+            fill="none"
+            stroke="currentColor"
+            strokeOpacity="0.12"
+            strokeWidth="6"
+          />
+          <circle
+            cx="30"
+            cy="30"
+            r={r}
+            fill="none"
+            stroke={color}
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={offset}
+            className="transition-[stroke-dashoffset] duration-500"
+          />
+        </svg>
+        <span className="absolute text-[11px] font-extrabold tabular-nums">{pct}%</span>
+      </div>
+      <p className="text-xs font-bold mt-1.5">{label}</p>
+      <p className="text-[11px] font-medium text-muted-foreground tabular-nums">
+        {current}/{target}
+        {unit ? ` ${unit}` : ""}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Responsive GitHub-style 90-day contribution grid:
+ * stretches to fill container width cleanly and scrolls horizontally on narrow screens.
+ */
+function HeatmapGrid({
+  days,
+  activityMap,
+  palette,
+  selectedDay,
+  onSelectDay,
+}: {
+  days: string[];
+  activityMap: Record<string, number>;
+  palette: string[];
+  selectedDay: string | null;
+  onSelectDay: (day: string) => void;
+}) {
+  const weeks = useMemo(() => {
+    const res: string[][] = [];
+    let current: string[] = [];
+    for (const ds of days) {
+      const [y, m, d] = ds.split("-").map(Number);
+      const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      if (dow === 0 && current.length > 0) {
+        res.push(current);
+        current = [];
+      }
+      current.push(ds);
+    }
+    if (current.length > 0) res.push(current);
+    return res;
+  }, [days]);
+
+  return (
+    <div className="w-full overflow-x-auto pb-1.5">
+      <div
+        className="grid gap-1 w-full min-w-[280px]"
+        style={{
+          gridTemplateColumns: `repeat(${weeks.length}, minmax(14px, 1fr))`,
+        }}
+      >
+        {weeks.map((week, wi) => (
+          <div key={wi} className="flex flex-col gap-1">
+            {week.map((ds) => {
+              const count = activityMap[ds] ?? 0;
+              const isSelected = selectedDay === ds;
+              return (
+                <button
+                  key={ds}
+                  type="button"
+                  onClick={() => onSelectDay(ds)}
+                  aria-label={`${ds}: ${count} activity`}
+                  title={`${ds}: ${count}`}
+                  className={cn(
+                    "aspect-square w-full rounded-[4px] transition-transform touch-manipulation",
+                    isSelected && "ring-2 ring-[#432E22] dark:ring-[#FAF8F4] scale-110 z-10"
+                  )}
+                  style={{ backgroundColor: pickBucketColor(count, palette) }}
+                />
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function PartnerStatsView({
+  activeProfile,
+  otherProfile,
+  partnerConnected = true,
+  tasks,
+  routines,
+  routineCompletions,
+  focusSessions,
+  onOpenSettings,
+  onCheer,
+}: PartnerStatsViewProps) {
+  const [range, setRange] = useState<"today" | "7d" | "30d">("today");
+  const [heatmapMode, setHeatmapMode] = useState<"split" | "duo">("split");
+  const [heatmapCategory, setHeatmapCategory] = useState<HeatmapCategoryFilter>("all");
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [cheered, setCheered] = useState(false);
+
+  const myTodayStr = getTodayInTimezone(activeProfile.timezone);
+  const partnerTodayStr = getTodayInTimezone(otherProfile.timezone);
+
+  const completionsByRoutine = useMemo(
+    () => buildCompletionsLookup(routineCompletions),
+    [routineCompletions]
+  );
+
+  const myTasks = useMemo(
+    () => tasks.filter((t) => t.ownerSlot === activeProfile.slot),
+    [tasks, activeProfile.slot]
+  );
+  const partnerTasks = useMemo(
+    () => tasks.filter((t) => t.ownerSlot === otherProfile.slot),
+    [tasks, otherProfile.slot]
+  );
+  const myRoutines = useMemo(
+    () => routines.filter((r) => r.ownerSlot === activeProfile.slot),
+    [routines, activeProfile.slot]
+  );
+  const partnerRoutines = useMemo(
+    () => routines.filter((r) => r.ownerSlot === otherProfile.slot),
+    [routines, otherProfile.slot]
+  );
+  const myFocus = useMemo(
+    () => focusSessions.filter((f) => f.ownerSlot === activeProfile.slot),
+    [focusSessions, activeProfile.slot]
+  );
+  const partnerFocus = useMemo(
+    () => focusSessions.filter((f) => f.ownerSlot === otherProfile.slot),
+    [focusSessions, otherProfile.slot]
+  );
+
+  const myToday = useMemo(
+    () =>
+      computePersonDailySummary({
+        dateStr: myTodayStr,
+        timezone: activeProfile.timezone,
+        tasks: myTasks,
+        routines: myRoutines,
+        completionsByRoutine,
+        focusSessions: myFocus,
+      }),
+    [myTodayStr, activeProfile.timezone, myTasks, myRoutines, completionsByRoutine, myFocus]
+  );
+
+  const partnerToday = useMemo(
+    () =>
+      computePersonDailySummary({
+        dateStr: partnerTodayStr,
+        timezone: otherProfile.timezone,
+        tasks: partnerTasks,
+        routines: partnerRoutines,
+        completionsByRoutine,
+        focusSessions: partnerFocus,
+      }),
+    [partnerTodayStr, otherProfile.timezone, partnerTasks, partnerRoutines, completionsByRoutine, partnerFocus]
+  );
+
+  const heatmaps = useMemo(
+    () =>
+      computePartnerHeatmaps({
+        todayStr: myTodayStr,
+        windowDays: 91,
+        myTimezone: activeProfile.timezone,
+        partnerTimezone: otherProfile.timezone,
+        category: heatmapCategory,
+        myTasks,
+        partnerTasks,
+        myRoutines,
+        partnerRoutines,
+        completions: routineCompletions,
+        myFocusSessions: myFocus,
+        partnerFocusSessions: partnerFocus,
+      }),
+    [
+      myTodayStr,
+      activeProfile.timezone,
+      otherProfile.timezone,
+      heatmapCategory,
+      myTasks,
+      partnerTasks,
+      myRoutines,
+      partnerRoutines,
+      routineCompletions,
+      myFocus,
+      partnerFocus,
+    ]
+  );
+
+  const windowStats = useMemo(() => {
+    const daysCount = range === "today" ? 1 : range === "7d" ? 7 : 30;
+    const aggregate = (hm: typeof heatmaps.mine, today: string) => {
+      let todos = 0;
+      let routinesCount = 0;
+      let habits = 0;
+      let focusMinutes = 0;
+      for (let i = 0; i < daysCount; i++) {
+        const ds = addDaysToDateStr(today, -i);
+        const b = hm.breakdown[ds];
+        if (!b) continue;
+        todos += b.todos;
+        routinesCount += b.routines;
+        habits += b.habits;
+        focusMinutes += b.focusMinutes;
+      }
+      return {
+        completed: todos + routinesCount + habits,
+        todos,
+        routines: routinesCount,
+        habits,
+        focusMinutes,
+      };
+    };
+
+    return {
+      mine: aggregate(heatmaps.mine, myTodayStr),
+      partner: aggregate(heatmaps.partner, myTodayStr),
+    };
+  }, [range, heatmaps, myTodayStr]);
+
+  const weeklyRhythm = useMemo(() => {
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const ds = addDaysToDateStr(myTodayStr, i - 6);
+      const [y, m, d] = ds.split("-").map(Number);
+      const label = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", {
+        weekday: "short",
+        timeZone: "UTC",
+      });
+      const myB = heatmaps.mine.breakdown[ds];
+      const partB = heatmaps.partner.breakdown[ds];
+      const myCount = myB ? myB.todos + myB.routines + myB.habits : 0;
+      const partnerCount = partB ? partB.todos + partB.routines + partB.habits : 0;
+      return { ds, label, myCount, partnerCount, isToday: ds === myTodayStr };
+    });
+    const peak = Math.max(1, ...days.map((d) => Math.max(d.myCount, d.partnerCount)));
+    return { days, peak };
+  }, [heatmaps, myTodayStr]);
+
+  const heatmapDays = useMemo(() => {
+    const list: string[] = [];
+    for (let i = 90; i >= 0; i--) {
+      list.push(addDaysToDateStr(myTodayStr, -i));
+    }
+    return list;
+  }, [myTodayStr]);
+
+  // HabitBox-style visual breakdown per habit (last 28 days grid in shades of brown)
+  const habitBoxDays = useMemo(() => {
+    return Array.from({ length: 28 }, (_, i) => addDaysToDateStr(myTodayStr, i - 27));
+  }, [myTodayStr]);
+
+  const myHabits = useMemo(
+    () => myRoutines.filter((r) => r.kind === "habit"),
+    [myRoutines]
+  );
+
+  const inspectedDay = selectedDay || myTodayStr;
+  const myDayBreak = heatmaps.mine.breakdown[inspectedDay] ?? {
+    todos: 0,
+    routines: 0,
+    habits: 0,
+    focusMinutes: 0,
+    total: 0,
+  };
+  const partnerDayBreak = heatmaps.partner.breakdown[inspectedDay] ?? {
+    todos: 0,
+    routines: 0,
+    habits: 0,
+    focusMinutes: 0,
+    total: 0,
+  };
+
+  return (
+    <div className="space-y-5 min-w-0">
+      {/* Range Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold partner-serif">
+            Daily Momentum
+          </h2>
+          <p className="text-xs font-medium text-muted-foreground">
+            Consistency, one small habit at a time
+          </p>
+        </div>
+        <div className="flex p-1 rounded-full bg-[#EFEAE1] dark:bg-[#271E19]">
+          {[
+            { id: "today" as const, label: "Today" },
+            { id: "7d" as const, label: "7D" },
+            { id: "30d" as const, label: "30D" },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setRange(opt.id)}
+              className={cn(
+                "rounded-full px-3.5 py-1.5 text-xs font-bold transition-all touch-manipulation",
+                range === opt.id
+                  ? "bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16] shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 2x2 Warm Sand & Espresso Summary KPI Grid */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-muted-foreground">Completed</span>
+            <span className="h-8 w-8 rounded-xl flex items-center justify-center bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16]">
+              <CheckCircle2 className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="text-2xl sm:text-3xl font-bold partner-serif tabular-nums mt-2">
+            {windowStats.mine.completed}
+          </p>
+          <p className="text-[11px] font-medium text-muted-foreground mt-0.5 truncate">
+            {windowStats.mine.todos} To-Dos · {windowStats.mine.routines + windowStats.mine.habits} Habits
+          </p>
+        </div>
+
+        <div className="rounded-3xl bg-[#EBE4D9] dark:bg-[#2C221C] p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-muted-foreground">Focus Time</span>
+            <span className="h-8 w-8 rounded-xl flex items-center justify-center bg-[#9C6B4E] text-[#FAF8F4]">
+              <Timer className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="text-2xl sm:text-3xl font-bold partner-serif tabular-nums mt-2">
+            {windowStats.mine.focusMinutes >= 60
+              ? `${Math.floor(windowStats.mine.focusMinutes / 60)}h ${windowStats.mine.focusMinutes % 60}m`
+              : `${windowStats.mine.focusMinutes}m`}
+          </p>
+          <p className="text-[11px] font-medium text-muted-foreground mt-0.5 truncate">
+            Goal: {activeProfile.dailyFocusGoalMin}m/day
+          </p>
+        </div>
+
+        <div className="rounded-3xl bg-[#F3EFE8] dark:bg-[#231B16] p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-muted-foreground">Daily Streak</span>
+            <span className="h-8 w-8 rounded-xl flex items-center justify-center bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16]">
+              <Flame className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="text-2xl sm:text-3xl font-bold partner-serif tabular-nums mt-2">
+            {heatmaps.mine.currentStreak}d
+          </p>
+          <p className="text-[11px] font-medium text-muted-foreground mt-0.5 truncate">
+            Best: {heatmaps.mine.longestStreak}d
+          </p>
+        </div>
+
+        <div className="rounded-3xl bg-[#EDE6DC] dark:bg-[#29201A] p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-muted-foreground">Left Today</span>
+            <span className="h-8 w-8 rounded-xl flex items-center justify-center bg-[#786559] text-[#FAF8F4]">
+              <Target className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="text-2xl sm:text-3xl font-bold partner-serif tabular-nums mt-2">
+            {myToday.totalLeft}
+          </p>
+          <p className="text-[11px] font-medium text-muted-foreground mt-0.5 truncate">
+            {myToday.todosLeft} To-Dos · {myToday.routinesLeft + myToday.habitsLeft} Habits
+          </p>
+        </div>
+      </div>
+
+      {/* 7-Day Rhythm Capsule Chart Widget (Dual-Tone Espresso vs Caramel) */}
+      <section className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 sm:p-5 space-y-3 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="h-8 w-8 rounded-xl flex items-center justify-center bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16]">
+              <BarChart3 className="h-4 w-4" />
+            </span>
+            <div>
+              <h3 className="text-base font-bold partner-serif">Weekly Rhythm</h3>
+              <p className="text-[11px] text-muted-foreground">
+                Daily completions over the last 7 days
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 text-[11px] font-bold">
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#432E22] dark:bg-[#E7DDD0]" />
+              {activeProfile.displayName}
+            </span>
+            {partnerConnected && (
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#9C6B4E]" />
+                {otherProfile.displayName}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-7 gap-2 items-end h-28 pt-2">
+          {weeklyRhythm.days.map((d) => {
+            const myH = Math.max(12, Math.round((d.myCount / weeklyRhythm.peak) * 100));
+            const partH = Math.max(12, Math.round((d.partnerCount / weeklyRhythm.peak) * 100));
+            return (
+              <div key={d.ds} className="flex flex-col items-center gap-1.5 h-full justify-end">
+                <div className="flex items-end gap-1 flex-1 w-full justify-center">
+                  <div className="w-3 sm:w-4 h-full flex items-end rounded-full bg-[#DFD7CB] dark:bg-[#382C25] p-0.5 overflow-hidden">
+                    <div
+                      className="w-full rounded-full transition-all duration-500 bg-[#432E22] dark:bg-[#E7DDD0]"
+                      style={{ height: `${myH}%` }}
+                      title={`${activeProfile.displayName}: ${d.myCount}`}
+                    />
+                  </div>
+                  {partnerConnected && (
+                    <div className="w-3 sm:w-4 h-full flex items-end rounded-full bg-[#DFD7CB] dark:bg-[#382C25] p-0.5 overflow-hidden">
+                      <div
+                        className="w-full rounded-full transition-all duration-500 bg-[#9C6B4E]"
+                        style={{ height: `${partH}%` }}
+                        title={`${otherProfile.displayName}: ${d.partnerCount}`}
+                      />
+                    </div>
+                  )}
+                </div>
+                <span
+                  className={cn(
+                    "text-[10px] font-bold",
+                    d.isToday ? "text-foreground" : "text-muted-foreground"
+                  )}
+                >
+                  {d.label}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* HabitBox-Inspired Per-Habit Breakdown Strip (Dual-Tone Brown Grids & Bars) */}
+      {myHabits.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="text-lg font-bold partner-serif px-0.5">Habit Trackers (28 Days)</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {myHabits.map((h) => {
+              const compMap = completionsByRoutine.get(h.id) ?? new Map<string, number>();
+              const target = Math.max(1, h.targetValue ?? 1);
+              const todayVal = compMap.get(myTodayStr) ?? 0;
+              const scene = resolveSketchKey(h.name, h.icon);
+
+              return (
+                <div
+                  key={h.id}
+                  className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 space-y-3 overflow-hidden"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <SketchCharacter scene={scene} className="h-10 w-10 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold partner-serif truncate">{h.name}</p>
+                        <p className="text-[11px] font-medium text-muted-foreground">
+                          {target > 1 ? `${todayVal}/${target} ${h.unit || ""}` : "Daily habit"}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {target > 1 ? (
+                    <div className="grid grid-cols-14 gap-1 items-end h-12 pt-1">
+                      {habitBoxDays.slice(-14).map((ds) => {
+                        const val = compMap.get(ds) ?? 0;
+                        const pct = Math.max(14, Math.min(100, Math.round((val / target) * 100)));
+                        return (
+                          <div
+                            key={ds}
+                            className="h-full flex items-end rounded-sm bg-[#DFD7CB] dark:bg-[#382C25] overflow-hidden"
+                            title={`${ds}: ${val}/${target}`}
+                          >
+                            <div
+                              className="w-full rounded-sm transition-all"
+                              style={{
+                                height: `${pct}%`,
+                                backgroundColor: val >= target ? "#432E22" : val > 0 ? "#9C6B4E" : "transparent",
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-14 gap-1">
+                      {habitBoxDays.map((ds) => {
+                        const done = (compMap.get(ds) ?? 0) >= 1;
+                        return (
+                          <span
+                            key={ds}
+                            title={`${ds}: ${done ? "Done" : "Missed"}`}
+                            className="aspect-square w-full rounded-[3px]"
+                            style={{
+                              backgroundColor: done
+                                ? "var(--espresso-deep, #432E22)"
+                                : "var(--espresso-latte, #D8CEC0)",
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+        {/* Partner Comparison Card */}
+        {partnerConnected ? (
+          <section className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-[#432E22] dark:text-[#E7DDD0]" />
+                <h3 className="text-base font-bold partner-serif">
+                  You vs {otherProfile.displayName}
+                </h3>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] dark:bg-[#3A2C23] px-2.5 py-1 text-[11px] font-bold">
+                <Flame className="h-3 w-3 text-[#9C6B4E]" />
+                Duo Streak: {heatmaps.duoStreak}d
+              </span>
+            </div>
+
+            {/* Avatars Header */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex items-center gap-2.5 rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-2.5">
+                <PartnerAvatar
+                  name={activeProfile.displayName}
+                  avatarUrl={activeProfile.avatarUrl}
+                  color={activeProfile.identityColor}
+                  size="sm"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold truncate">{activeProfile.displayName}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {myToday.totalDone} done · {myToday.focusMinutes}m
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-2.5">
+                <PartnerAvatar
+                  name={otherProfile.displayName}
+                  avatarUrl={otherProfile.avatarUrl}
+                  color={otherProfile.identityColor}
+                  size="sm"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold truncate">{otherProfile.displayName}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {partnerToday.totalDone} done · {partnerToday.focusMinutes}m
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Comparison Bars */}
+            <div className="space-y-3">
+              {[
+                {
+                  label: "To-Dos Today",
+                  mine: myToday.todosDone,
+                  mineTotal: myToday.todosTotal,
+                  partner: partnerToday.todosDone,
+                  partnerTotal: partnerToday.todosTotal,
+                },
+                {
+                  label: "Routines & Habits",
+                  mine: myToday.routinesDone + myToday.habitsDone,
+                  mineTotal: myToday.routinesTotal + myToday.habitsTotal,
+                  partner: partnerToday.routinesDone + partnerToday.habitsDone,
+                  partnerTotal: partnerToday.routinesTotal + partnerToday.habitsTotal,
+                },
+                {
+                  label: "Focus Minutes",
+                  mine: myToday.focusMinutes,
+                  mineTotal: Math.max(
+                    myToday.focusMinutes,
+                    partnerToday.focusMinutes,
+                    activeProfile.dailyFocusGoalMin
+                  ),
+                  partner: partnerToday.focusMinutes,
+                  partnerTotal: Math.max(
+                    myToday.focusMinutes,
+                    partnerToday.focusMinutes,
+                    otherProfile.dailyFocusGoalMin
+                  ),
+                  suffix: "m",
+                },
+              ].map((row) => {
+                const minePct =
+                  row.mineTotal > 0 ? Math.min(100, Math.round((row.mine / row.mineTotal) * 100)) : 0;
+                const partPct =
+                  row.partnerTotal > 0
+                    ? Math.min(100, Math.round((row.partner / row.partnerTotal) * 100))
+                    : 0;
+                return (
+                  <div key={row.label} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold">{row.label}</span>
+                      <span className="text-[11px] font-semibold text-muted-foreground tabular-nums">
+                        {row.mine}
+                        {row.suffix ?? `/${row.mineTotal}`} vs {row.partner}
+                        {row.suffix ?? `/${row.partnerTotal}`}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div className="h-2.5 rounded-full bg-[#DFD7CB] dark:bg-[#382C25] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-500 bg-[#432E22] dark:bg-[#E7DDD0]"
+                          style={{ width: `${minePct}%` }}
+                        />
+                      </div>
+                      <div className="h-2.5 rounded-full bg-[#DFD7CB] dark:bg-[#382C25] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-500 bg-[#9C6B4E]"
+                          style={{ width: `${partPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              disabled={cheered}
+              onClick={async () => {
+                setCheered(true);
+                await onCheer("task", "daily-comparison").catch(() => {});
+                setTimeout(() => setCheered(false), 3000);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#FAF8F4] dark:bg-[#3A2C23] py-2.5 text-xs font-bold hover:opacity-90 transition-opacity touch-manipulation"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#9C6B4E]" />
+              <span>
+                {cheered
+                  ? `Cheer sent to ${otherProfile.displayName}!`
+                  : `Cheer ${otherProfile.displayName} on today`}
+              </span>
+            </button>
+          </section>
+        ) : (
+          <section className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-[#432E22] dark:text-[#E7DDD0]" />
+                <h3 className="text-base font-bold partner-serif">Partner Comparison</h3>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Connect with a partner using an invite code to compare daily tasks, build Duo Streaks, and share activity heatmaps.
+              </p>
+            </div>
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="self-start rounded-full px-4 py-2 text-xs font-bold espresso-pill"
+              >
+                Connect Partner
+              </button>
+            )}
+          </section>
+        )}
+
+        {/* Personal Goals Card */}
+        <section className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-bold partner-serif">Personal Daily Goals</h3>
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="text-xs font-bold text-[#9C6B4E] hover:underline"
+              >
+                Edit Goals
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-2.5">
+            <GoalRing
+              label="To-Dos"
+              current={myToday.todosDone}
+              target={activeProfile.dailyTodoGoal}
+              color="#432E22"
+            />
+            <GoalRing
+              label="Habits"
+              current={myToday.habitsDone + myToday.routinesDone}
+              target={activeProfile.dailyHabitGoal}
+              color="#9C6B4E"
+            />
+            <GoalRing
+              label="Focus"
+              current={myToday.focusMinutes}
+              target={activeProfile.dailyFocusGoalMin}
+              unit="m"
+              color="#786559"
+            />
+          </div>
+        </section>
+      </div>
+
+      {/* GitHub-Style Contribution Heatmaps (Responsive Side-by-Side + Horizontal Scroll) */}
+      <section className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 sm:p-5 space-y-4 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold partner-serif">
+              Activity Heatmap (90 Days)
+            </h3>
+            <p className="text-[11px] font-medium text-muted-foreground">
+              {heatmaps.daysTogether} days active together · Tap any square to inspect
+            </p>
+          </div>
+
+          <div className="flex p-1 rounded-full bg-[#FAF8F4] dark:bg-[#1B1410]">
+            {[
+              { id: "split" as const, label: "Side-by-Side" },
+              { id: "duo" as const, label: "Combined Duo" },
+            ].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setHeatmapMode(m.id)}
+                className={cn(
+                  "rounded-full px-3 py-1 text-[11px] font-bold transition-all",
+                  heatmapMode === m.id
+                    ? "bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16] shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Category Filter Chips */}
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: "all" as const, label: "All" },
+            { id: "todos" as const, label: "To-Dos" },
+            { id: "routines" as const, label: "Routines" },
+            { id: "habits" as const, label: "Habits" },
+            { id: "focus" as const, label: "Focus" },
+          ].map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setHeatmapCategory(cat.id)}
+              className={cn(
+                "rounded-full px-3 py-1 text-[11px] font-bold transition-colors",
+                heatmapCategory === cat.id
+                  ? "bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16]"
+                  : "bg-[#FAF8F4] dark:bg-[#2F251F] text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
+
+        {heatmapMode === "split" ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 space-y-2 min-w-0">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold flex items-center gap-1.5">
+                  <PartnerAvatar
+                    name={activeProfile.displayName}
+                    avatarUrl={activeProfile.avatarUrl}
+                    color={activeProfile.identityColor}
+                    size="xs"
+                  />
+                  {activeProfile.displayName}
+                </span>
+                <span className="text-[11px] font-semibold text-muted-foreground">
+                  {heatmaps.mine.currentStreak}d streak
+                </span>
+              </div>
+              <HeatmapGrid
+                days={heatmapDays}
+                activityMap={heatmaps.mine.activityMap}
+                palette={
+                  activeProfile.slot === "primary"
+                    ? HEATMAP_STEPS_PRIMARY
+                    : HEATMAP_STEPS_PARTNER
+                }
+                selectedDay={inspectedDay}
+                onSelectDay={setSelectedDay}
+              />
+            </div>
+
+            <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 space-y-2 min-w-0">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold flex items-center gap-1.5">
+                  <PartnerAvatar
+                    name={otherProfile.displayName}
+                    avatarUrl={otherProfile.avatarUrl}
+                    color={otherProfile.identityColor}
+                    size="xs"
+                  />
+                  {otherProfile.displayName}
+                </span>
+                <span className="text-[11px] font-semibold text-muted-foreground">
+                  {heatmaps.partner.currentStreak}d streak
+                </span>
+              </div>
+              <HeatmapGrid
+                days={heatmapDays}
+                activityMap={heatmaps.partner.activityMap}
+                palette={
+                  otherProfile.slot === "partner"
+                    ? HEATMAP_STEPS_PARTNER
+                    : HEATMAP_STEPS_PRIMARY
+                }
+                selectedDay={inspectedDay}
+                onSelectDay={setSelectedDay}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 space-y-2 min-w-0">
+            <HeatmapGrid
+              days={heatmapDays}
+              activityMap={heatmaps.duoMap}
+              palette={HEATMAP_STEPS_DUO}
+              selectedDay={inspectedDay}
+              onSelectDay={setSelectedDay}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-muted-foreground">
+              <span>Light: One active · Deep Espresso: Both active</span>
+              <span>Duo Streak: {heatmaps.duoStreak}d</span>
+            </div>
+          </div>
+        )}
+
+        {/* Tap-to-inspect Day Comparison Box */}
+        <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 text-xs space-y-1.5">
+          <p className="font-bold partner-serif text-foreground">{inspectedDay}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-muted-foreground">
+            <div>
+              <span className="font-bold text-foreground">{activeProfile.displayName}:</span>{" "}
+              {myDayBreak.todos} To-Dos · {myDayBreak.routines + myDayBreak.habits} Habits ·{" "}
+              {myDayBreak.focusMinutes}m focus
+            </div>
+            <div>
+              <span className="font-bold text-foreground">{otherProfile.displayName}:</span>{" "}
+              {partnerDayBreak.todos} To-Dos · {partnerDayBreak.routines + partnerDayBreak.habits} Habits ·{" "}
+              {partnerDayBreak.focusMinutes}m focus
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

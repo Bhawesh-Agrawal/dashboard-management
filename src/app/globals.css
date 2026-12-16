@@ -782,9 +782,137 @@ button, a, [role="button"], input[type="button"], input[type="submit"], input[ty
   }
 }
 
-.animate-page-fade {
-  animation: page-fade 80ms ease-out;
-}
+  .animate-page-fade {
+    animation: page-fade 80ms ease-out;
+  }
+
+  /* ─── Partner Companion Warm Espresso & Cream System ─────────────────── */
+  .partner-theme {
+    font-family: var(--font-partner-sans), var(--font-geist-sans), system-ui, sans-serif;
+    --espresso-ink: #3d2a1f;
+    --espresso-deep: #432e22;
+    --espresso-muted: #786559;
+    --espresso-caramel: #9c6b4e;
+    --espresso-latte: #d8cec0;
+    --espresso-sand: #efeae1;
+    --espresso-cream: #faf8f4;
+  }
+
+  .dark .partner-theme {
+    --espresso-ink: #f4ede4;
+    --espresso-deep: #d6c3b1;
+    --espresso-muted: #b09e90;
+    --espresso-caramel: #c89d7c;
+    --espresso-latte: #4a3b31;
+    --espresso-sand: #241c17;
+    --espresso-cream: #2d231d;
+  }
+
+  .partner-display {
+    font-family: var(--font-partner-display), var(--font-partner-sans), system-ui, sans-serif;
+    letter-spacing: -0.025em;
+  }
+
+  .partner-serif {
+    font-family: var(--font-playfair), Georgia, serif;
+    letter-spacing: -0.015em;
+  }
+
+  .partner-ambient-bg {
+    background-color: #f7f4ef;
+    background-image:
+      radial-gradient(at 14% 8%, rgba(216, 206, 192, 0.35) 0px, transparent 52%),
+      radial-gradient(at 88% 14%, rgba(232, 224, 212, 0.45) 0px, transparent 50%),
+      radial-gradient(at 80% 85%, rgba(210, 194, 174, 0.25) 0px, transparent 50%);
+    background-attachment: fixed;
+    color: #2f2018;
+  }
+
+  .dark .partner-ambient-bg {
+    background-color: #16100c;
+    background-image:
+      radial-gradient(at 15% 10%, rgba(156, 107, 78, 0.14) 0px, transparent 50%),
+      radial-gradient(at 88% 18%, rgba(92, 65, 48, 0.18) 0px, transparent 50%),
+      radial-gradient(at 80% 85%, rgba(67, 46, 34, 0.22) 0px, transparent 50%);
+    color: #f4ede4;
+  }
+
+  /* Warm borderless surfaces — shades of cream, oatmeal, sand, and espresso */
+  .glass-surface {
+    background: rgba(250, 248, 244, 0.88);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 10px 28px -16px rgba(61, 42, 31, 0.14);
+  }
+
+  .dark .glass-surface {
+    background: rgba(36, 28, 23, 0.88);
+    box-shadow: 0 12px 28px -14px rgba(0, 0, 0, 0.5);
+  }
+
+  /* Dual-tone brown shade variants (all borderless, cohesive earth palette) */
+  .glass-tint-coral,
+  .glass-tint-blue,
+  .glass-tint-emerald,
+  .glass-tint-violet,
+  .glass-tint-amber,
+  .glass-tint-teal {
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 8px 24px -16px rgba(61, 42, 31, 0.12);
+  }
+
+  .glass-tint-coral {
+    background: #efeae1;
+  }
+  .dark .glass-tint-coral {
+    background: #271e19;
+  }
+
+  .glass-tint-blue {
+    background: #ebe4d9;
+  }
+  .dark .glass-tint-blue {
+    background: #2c221c;
+  }
+
+  .glass-tint-emerald {
+    background: #f3efe8;
+  }
+  .dark .glass-tint-emerald {
+    background: #231b16;
+  }
+
+  .glass-tint-violet {
+    background: #ede6dc;
+  }
+  .dark .glass-tint-violet {
+    background: #29201a;
+  }
+
+  .glass-tint-amber {
+    background: #efe7db;
+  }
+  .dark .glass-tint-amber {
+    background: #2a211b;
+  }
+
+  .glass-tint-teal {
+    background: #ece5da;
+  }
+  .dark .glass-tint-teal {
+    background: #251d18;
+  }
+
+  .espresso-pill {
+    background-color: #432e22;
+    color: #faf8f4;
+    box-shadow: 0 12px 30px -10px rgba(46, 30, 21, 0.42);
+  }
+  .dark .espresso-pill {
+    background-color: #36251b;
+    color: #f4ede4;
+  }
 
 /* Respect user reduced-motion preferences */
 @media (prefers-reduced-motion: reduce) {

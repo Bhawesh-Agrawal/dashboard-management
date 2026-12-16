@@ -15,7 +15,7 @@ import { subscribeToRealtime } from "./realtime";
 
 const INITIAL_SEED_DONE_KEY = "acc_initial_seed_done_v1";
 const SEED_SCHEMA_VERSION_KEY = "acc_seed_schema_version";
-const CURRENT_SEED_SCHEMA_VERSION = "v5";
+const CURRENT_SEED_SCHEMA_VERSION = "v6";
 const FOREGROUND_PULL_THROTTLE_MS = 30_000;
 
 interface SyncContextValue {

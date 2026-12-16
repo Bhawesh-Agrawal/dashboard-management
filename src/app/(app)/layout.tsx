@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { Sidebar } from "@/components/layout/sidebar";
 import { MobileTabs } from "@/components/layout/mobile-tabs";
 import { FabCluster } from "@/components/layout/fab-cluster";
@@ -9,12 +10,29 @@ import { OverdueBanner } from "@/components/layout/overdue-banner";
 import { KeyboardFocusHelper } from "@/components/shared/keyboard-focus-helper";
 import { InstallAppHint } from "@/components/shared/install-app-hint";
 import { FocusProvider } from "@/features/focus/components/focus-provider";
+import { getPrimaryAppMode } from "@/features/partner/lib/actor";
+import { getCurrentUserId, isUnauthorizedError } from "@/lib/auth";
 
-export default function AppLayout({
+export default async function AppLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  try {
+    const userId = await getCurrentUserId();
+    const appMode = await getPrimaryAppMode(userId);
+    if (appMode === "partner_lite") {
+      redirect("/p");
+    }
+  } catch (err) {
+    if (!isUnauthorizedError(err)) {
+      const digest = (err as { digest?: string } | null)?.digest;
+      if (typeof digest === "string" && digest.startsWith("NEXT_REDIRECT")) {
+        throw err;
+      }
+    }
+  }
+
   return (
     <div className="min-h-dvh bg-background">
       <KeyboardFocusHelper />

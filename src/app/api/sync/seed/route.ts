@@ -19,7 +19,12 @@ export async function GET(request: NextRequest) {
       }
       console.error("[Sync Seed] Failed:", error);
       return NextResponse.json(
-        { error: "Failed to fetch seed data" },
+        {
+          error: "Failed to fetch seed data",
+          ...(process.env.NODE_ENV !== "production" && error instanceof Error
+            ? { detail: error.message }
+            : {}),
+        },
         { status: 500 }
       );
     }

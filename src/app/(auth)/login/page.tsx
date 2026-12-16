@@ -62,6 +62,13 @@ export default function LoginPage({
             </a>
           </p>
         )}
+
+        <p className="text-center text-xs text-muted-foreground">
+          Have a partner invite code?{" "}
+          <a href="/partner/join" className="underline underline-offset-4 hover:text-foreground">
+            Create account with invite
+          </a>
+        </p>
       </div>
     </div>
   );

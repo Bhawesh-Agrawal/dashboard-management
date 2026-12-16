@@ -33,6 +33,10 @@ const SNAKE_TO_CAMEL_FIELDS: Record<SyncableTable, Record<string, string>> = {
   },
   tasks: {
     user_id: "userId",
+    profile_id: "profileId",
+    share_with_partner: "shareWithPartner",
+    scheduled_start: "scheduledStart",
+    scheduled_end: "scheduledEnd",
     due_date: "dueDate",
     course_id: "courseId",
     project_id: "projectId",
@@ -83,6 +87,9 @@ const SNAKE_TO_CAMEL_FIELDS: Record<SyncableTable, Record<string, string>> = {
   },
   routines: {
     user_id: "userId",
+    profile_id: "profileId",
+    target_value: "targetValue",
+    share_with_partner: "shareWithPartner",
     time_of_day: "timeOfDay",
     specific_time: "specificTime",
     streak_goal: "streakGoal",
@@ -737,6 +744,100 @@ class SyncManager {
     }
   }
 
+  /**
+   * Handles Realtime changes for read-model tables (focus_sessions, routine_completions, partner_reactions, person_profiles).
+   */
+  async handleRealtimeAuxiliaryEvent(
+    table: "focusSessions" | "routineCompletions" | "partnerReactions" | "personProfiles",
+    eventType: "INSERT" | "UPDATE" | "DELETE",
+    record: Record<string, unknown>
+  ): Promise<void> {
+    const id = record.id as string;
+    if (!id) return;
+    const dexieTable = db[table] as unknown as {
+      put: (row: Record<string, unknown>) => Promise<unknown>;
+      delete: (id: string) => Promise<unknown>;
+    };
+
+    if (eventType === "DELETE") {
+      await dexieTable.delete(id).catch(() => {});
+      return;
+    }
+
+    const snakeMaps: Record<typeof table, Record<string, string>> = {
+      focusSessions: {
+        user_id: "userId",
+        profile_id: "profileId",
+        share_with_partner: "shareWithPartner",
+        target_type: "targetType",
+        focus_rating: "focusRating",
+        course_id: "courseId",
+        task_id: "taskId",
+        assessment_id: "assessmentId",
+        project_id: "projectId",
+        dsa_topic_id: "dsaTopicId",
+        dsa_problem_id: "dsaProblemId",
+        planned_minutes: "plannedMinutes",
+        pomodoro_work_min: "pomodoroWorkMin",
+        pomodoro_break_min: "pomodoroBreakMin",
+        completed_cycles: "completedCycles",
+        started_at: "startedAt",
+        paused_at: "pausedAt",
+        paused_seconds: "pausedSeconds",
+        ended_at: "endedAt",
+        duration_seconds: "durationSeconds",
+        local_date: "localDate",
+        updated_at: "updatedAt",
+      },
+      routineCompletions: {
+        routine_id: "routineId",
+        completed_at: "completedAt",
+      },
+      partnerReactions: {
+        from_profile_id: "fromProfileId",
+        to_profile_id: "toProfileId",
+        target_type: "targetType",
+        target_id: "targetId",
+        created_at: "createdAt",
+      },
+      personProfiles: {
+        owner_user_id: "ownerUserId",
+        app_mode: "appMode",
+        display_name: "displayName",
+        avatar_url: "avatarUrl",
+        accent_color: "accentColor",
+        identity_color: "identityColor",
+        theme_mode: "themeMode",
+        daily_todo_goal: "dailyTodoGoal",
+        daily_habit_goal: "dailyHabitGoal",
+        daily_focus_goal_min: "dailyFocusGoalMin",
+        pomodoro_work_min: "pomodoroWorkMin",
+        short_break_min: "shortBreakMin",
+        long_break_min: "longBreakMin",
+        sound_enabled: "soundEnabled",
+        auto_start_breaks: "autoStartBreaks",
+        share_todos: "shareTodos",
+        share_routines: "shareRoutines",
+        share_habits: "shareHabits",
+        share_live_focus: "shareLiveFocus",
+        updated_at: "updatedAt",
+      },
+    };
+
+    const map = snakeMaps[table];
+    const mapped: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(record)) {
+      mapped[map[k] ?? k] = v;
+    }
+    if (table === "routineCompletions" && typeof mapped.date === "string") {
+      mapped.date = mapped.date.split("T")[0];
+    }
+    if (table === "focusSessions" && typeof mapped.localDate === "string") {
+      mapped.localDate = mapped.localDate.split("T")[0];
+    }
+    await dexieTable.put(mapped).catch(() => {});
+  }
+
   // ─── Cleanup ───────────────────────────────────────────────
 
   destroy(): void {
@@ -847,6 +948,8 @@ class SyncManager {
       "trips",
       "tripSegments",
       "userPrefs",
+      "personProfiles",
+      "partnerReactions",
     ] as const;
 
     for (const key of readModelKeys) {

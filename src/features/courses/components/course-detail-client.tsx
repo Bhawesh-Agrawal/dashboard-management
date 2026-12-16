@@ -167,6 +167,10 @@ export function CourseDetailClient({
     energyRequirement: null,
     optimalTimeOfDay: null,
     sortPriority: t.sortPriority,
+    profileId: t.profileId ?? null,
+    shareWithPartner: t.shareWithPartner ?? false,
+    scheduledStart: t.scheduledStart ?? null,
+    scheduledEnd: t.scheduledEnd ?? null,
     createdAt: new Date(t.createdAt),
     updatedAt: new Date(t.updatedAt),
   }));

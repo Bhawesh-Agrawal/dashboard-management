@@ -38,6 +38,38 @@ export default function SignupPage({
           <ErrorMessage searchParams={searchParams} />
 
           <div className="space-y-2">
+            <label htmlFor="displayName" className="section-label">
+              Your Name
+            </label>
+            <input
+              id="displayName"
+              name="displayName"
+              type="text"
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              placeholder="e.g. Maya"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label htmlFor="appMode" className="section-label">
+              Workspace Mode
+            </label>
+            <select
+              id="appMode"
+              name="appMode"
+              defaultValue="partner_lite"
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            >
+              <option value="partner_lite">
+                Personal (To-Dos, Routines, Habits, Calendar &amp; Focus)
+              </option>
+              <option value="full">
+                Full Academic Workspace (Courses, DSA, Notes, Trips &amp; Partner)
+              </option>
+            </select>
+          </div>
+
+          <div className="space-y-2">
             <label htmlFor="email" className="section-label">
               Email
             </label>

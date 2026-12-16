@@ -3,6 +3,7 @@ import { requireWidgetAuth } from "@/features/widget/lib/middleware";
 import { parseQuickCapture, getActiveCourses } from "@/features/notes/lib/nlp-parsing";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { ensureProfilesForOwner } from "@/features/partner/lib/actor";
 
 export async function POST(request: Request) {
   const auth = await requireWidgetAuth(request);
@@ -21,6 +22,9 @@ export async function POST(request: Request) {
 
   if (parsed.type === "task") {
     const userId = auth.userId ?? undefined;
+    const ownerProfiles = userId
+      ? await ensureProfilesForOwner(userId).catch(() => null)
+      : null;
     const task = await prisma.task.create({
       data: {
         title: parsed.title || body.text.trim(),
@@ -28,6 +32,8 @@ export async function POST(request: Request) {
         dueDate: parsed.dueDate ? new Date(parsed.dueDate) : null,
         courseId: parsed.courseId || null,
         userId,
+        profileId: ownerProfiles?.primary.id ?? null,
+        shareWithPartner: ownerProfiles?.primary.shareTodos ?? true,
       },
     });
 

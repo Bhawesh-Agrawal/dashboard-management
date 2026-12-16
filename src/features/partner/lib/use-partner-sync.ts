@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { db, enqueueOutboxMutation } from "@/lib/sync/db";
+import {
+  SYNC_STORAGE_KEYS,
+  clearAllDexieTables,
+  db,
+  enqueueOutboxMutation,
+} from "@/lib/sync/db";
 import { syncManager } from "@/lib/sync/sync-manager";
 import { getTodayInTimezone } from "@/lib/timezone";
 import type {
@@ -95,10 +100,29 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
 
     async function hydrate() {
       try {
-        const ownerUserId =
-          initialBundle.tasks[0]?.userId ??
-          initialBundle.focusSessions[0]?.userId ??
-          "";
+        const ownerUserId = initialBundle.currentUserId;
+        const storedUserId =
+          typeof window !== "undefined"
+            ? window.localStorage.getItem(SYNC_STORAGE_KEYS.ACTIVE_USER_ID)
+            : null;
+        const existingProfiles = await db.personProfiles.toArray().catch(() => []);
+        const hasForeignProfiles = existingProfiles.some(
+          (p) => Boolean(p.ownerUserId) && p.ownerUserId !== ownerUserId
+        );
+
+        if (
+          (storedUserId && storedUserId !== ownerUserId) ||
+          hasForeignProfiles
+        ) {
+          await clearAllDexieTables();
+        }
+
+        if (typeof window !== "undefined" && ownerUserId) {
+          window.localStorage.setItem(
+            SYNC_STORAGE_KEYS.ACTIVE_USER_ID,
+            ownerUserId
+          );
+        }
 
         await db.personProfiles.bulkPut([
           mapProfileFromBundle(initialBundle.activeProfile, ownerUserId),
@@ -213,6 +237,33 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
           );
         }
 
+        // Reconcile any stale active/paused partner rows in Dexie against initial SSR truth
+        const serverActiveIds = new Set(
+          initialBundle.focusSessions
+            .filter((fs) => fs.status === "active" || fs.status === "paused")
+            .map((fs) => fs.id)
+        );
+        const staleActiveRows = await db.focusSessions
+          .filter(
+            (fs) =>
+              (fs.status === "active" || fs.status === "paused") &&
+              fs.userId !== ownerUserId &&
+              !serverActiveIds.has(fs.id)
+          )
+          .toArray();
+        if (staleActiveRows.length > 0) {
+          const nowIso = new Date().toISOString();
+          await Promise.all(
+            staleActiveRows.map((row) =>
+              db.focusSessions.update(row.id, {
+                status: "cancelled",
+                endedAt: row.endedAt ?? nowIso,
+                updatedAt: nowIso,
+              })
+            )
+          );
+        }
+
         if (initialBundle.reactions.length > 0) {
           await db.partnerReactions.bulkPut(initialBundle.reactions);
         }
@@ -245,14 +296,22 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
   );
 
   const activeProfile: PartnerProfileSummary = useMemo(() => {
-    const found = dexieProfiles?.find((p) => p.id === initialBundle.activeProfile.id);
+    const found = dexieProfiles?.find(
+      (p) =>
+        p.id === initialBundle.activeProfile.id &&
+        (!p.ownerUserId || p.ownerUserId === initialBundle.currentUserId)
+    );
     return found ? { ...initialBundle.activeProfile, ...found } : initialBundle.activeProfile;
-  }, [dexieProfiles, initialBundle.activeProfile]);
+  }, [dexieProfiles, initialBundle.activeProfile, initialBundle.currentUserId]);
 
   const otherProfile: PartnerProfileSummary = useMemo(() => {
-    const found = dexieProfiles?.find((p) => p.id === initialBundle.otherProfile.id);
+    const found = dexieProfiles?.find(
+      (p) =>
+        p.id === initialBundle.otherProfile.id &&
+        (!p.ownerUserId || p.ownerUserId === initialBundle.currentUserId)
+    );
     return found ? { ...initialBundle.otherProfile, ...found } : initialBundle.otherProfile;
-  }, [dexieProfiles, initialBundle.otherProfile]);
+  }, [dexieProfiles, initialBundle.otherProfile, initialBundle.currentUserId]);
 
   const primaryProfileId =
     activeProfile.slot === "primary" ? activeProfile.id : otherProfile.id;
@@ -261,29 +320,37 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
 
   const isTwoAccount = initialBundle.partnerConnected;
 
+  const allowedUserIds = useMemo(() => {
+    const set = new Set<string>([initialBundle.currentUserId]);
+    if (initialBundle.partnerUserId) set.add(initialBundle.partnerUserId);
+    return set;
+  }, [initialBundle.currentUserId, initialBundle.partnerUserId]);
+
   const resolveOwnerSlot = useCallback(
     (
       profileId: string | null | undefined,
       itemUserId?: string | null
     ): "primary" | "partner" => {
       if (isTwoAccount) {
-        const myUserId = initialBundle.tasks.find((t) => t.ownerSlot === "primary")?.userId
-          ?? initialBundle.focusSessions.find((f) => f.ownerSlot === "primary")?.userId;
-        if (itemUserId && myUserId && itemUserId !== myUserId) {
+        if (itemUserId && itemUserId !== initialBundle.currentUserId) {
           return "partner";
+        }
+        if (itemUserId === initialBundle.currentUserId) {
+          return "primary";
         }
         if (profileId === otherProfile.id) return "partner";
         return "primary";
       }
       return profileId === partnerProfileId ? "partner" : "primary";
     },
-    [isTwoAccount, initialBundle.tasks, initialBundle.focusSessions, otherProfile.id, partnerProfileId]
+    [isTwoAccount, initialBundle.currentUserId, otherProfile.id, partnerProfileId]
   );
 
   const focusSessions: PartnerFocusSessionItem[] = useMemo(() => {
     if (!dexieFocus) return initialBundle.focusSessions;
     return dexieFocus
       .filter((fs) => {
+        if (fs.userId && !allowedUserIds.has(fs.userId)) return false;
         const fsSlot = resolveOwnerSlot(fs.profileId, fs.userId);
         if (fsSlot === activeProfile.slot) return true;
         if (!initialBundle.partnerConnected) return false;
@@ -324,6 +391,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     dexieFocus,
     initialBundle.focusSessions,
     initialBundle.partnerConnected,
+    allowedUserIds,
     resolveOwnerSlot,
     activeProfile.slot,
     otherProfile.shareLiveFocus,
@@ -347,6 +415,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     if (!dexieTasks) return initialBundle.tasks;
     return dexieTasks
       .filter((t) => {
+        if (t.userId && !allowedUserIds.has(t.userId)) return false;
         const tSlot = resolveOwnerSlot(t.profileId, t.userId);
         if (tSlot === activeProfile.slot) return true;
         return initialBundle.partnerConnected && Boolean(t.shareWithPartner) && otherProfile.shareTodos;
@@ -378,6 +447,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     dexieTasks,
     initialBundle.tasks,
     initialBundle.partnerConnected,
+    allowedUserIds,
     resolveOwnerSlot,
     activeProfile.slot,
     otherProfile.shareTodos,
@@ -388,6 +458,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     if (!dexieRoutines) return initialBundle.routines;
     return dexieRoutines
       .filter((r) => {
+        if (r.userId && !allowedUserIds.has(r.userId)) return false;
         const rSlot = resolveOwnerSlot(r.profileId, r.userId);
         if (rSlot === activeProfile.slot) return true;
         if (!initialBundle.partnerConnected || r.shareWithPartner === false) return false;
@@ -416,6 +487,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     dexieRoutines,
     initialBundle.routines,
     initialBundle.partnerConnected,
+    allowedUserIds,
     resolveOwnerSlot,
     activeProfile.slot,
     otherProfile.shareHabits,
@@ -424,31 +496,39 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
 
   const routineCompletions: PartnerRoutineCompletionItem[] = useMemo(() => {
     if (!dexieCompletions) return initialBundle.routineCompletions;
-    return dexieCompletions.map((c) => ({
-      id: c.id,
-      routineId: c.routineId,
-      date: c.date,
-      value: c.value ?? 1,
-      completedAt: c.completedAt,
-    }));
-  }, [dexieCompletions, initialBundle.routineCompletions]);
+    const allowedRoutineIds = new Set(routines.map((r) => r.id));
+    return dexieCompletions
+      .filter((c) => allowedRoutineIds.has(c.routineId))
+      .map((c) => ({
+        id: c.id,
+        routineId: c.routineId,
+        date: c.date,
+        value: c.value ?? 1,
+        completedAt: c.completedAt,
+      }));
+  }, [dexieCompletions, initialBundle.routineCompletions, routines]);
 
   const reactions: PartnerReactionItem[] = useMemo(() => {
     if (!dexieReactions) return initialBundle.reactions;
     return dexieReactions;
   }, [dexieReactions, initialBundle.reactions]);
 
-  // Poll lightweight live partner status every 15s (supplements Supabase Realtime)
+  // Poll lightweight live partner status on mount, visibility change, and every 5s
   useEffect(() => {
+    if (!initialBundle.partnerConnected) return;
     let active = true;
     const pollLive = async () => {
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
       try {
-        const res = await fetch("/api/partner/live", { credentials: "include" });
+        const res = await fetch("/api/partner/live", {
+          credentials: "include",
+          cache: "no-store",
+        });
         if (!res.ok || !active) return;
         const data = (await res.json()) as {
           partnerLiveSession: {
             id: string;
+            userId?: string;
             mode: "pomodoro" | "stopwatch";
             status: "active" | "paused";
             title: string;
@@ -461,13 +541,23 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
             pausedSeconds: number;
             localDate: string;
           } | null;
+          lastCompletedSession?: {
+            id: string;
+            title: string;
+            durationSeconds: number;
+            endedAt: string | null;
+          } | null;
           recentReactions?: PartnerReactionItem[];
         };
+        if (!active) return;
+
+        const partnerUid =
+          data.partnerLiveSession?.userId ?? initialBundle.partnerUserId ?? "";
 
         if (data.partnerLiveSession) {
-          setPolledLiveSession({
+          const liveItem: PartnerFocusSessionItem = {
             ...data.partnerLiveSession,
-            userId: "",
+            userId: partnerUid,
             profileId: otherProfile.id,
             ownerSlot: otherProfile.slot,
             targetType: data.partnerLiveSession.taskId ? "task" : "general",
@@ -478,10 +568,76 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
             endedAt: null,
             durationSeconds: 0,
             shareWithPartner: true,
-            updatedAt: data.partnerLiveSession.startedAt,
-          });
+            updatedAt:
+              data.partnerLiveSession.pausedAt ?? data.partnerLiveSession.startedAt,
+          };
+          setPolledLiveSession(liveItem);
+
+          await db.focusSessions
+            .put({
+              id: liveItem.id,
+              userId: liveItem.userId,
+              profileId: liveItem.profileId,
+              shareWithPartner: true,
+              mode: liveItem.mode,
+              targetType: liveItem.targetType,
+              status: liveItem.status,
+              title: liveItem.title,
+              notes: null,
+              focusRating: null,
+              courseId: null,
+              courseName: null,
+              taskId: liveItem.taskId,
+              assessmentId: null,
+              projectId: null,
+              dsaTopicId: null,
+              dsaProblemId: null,
+              plannedMinutes: liveItem.plannedMinutes,
+              pomodoroWorkMin: liveItem.pomodoroWorkMin,
+              pomodoroBreakMin: null,
+              completedCycles: liveItem.completedCycles,
+              startedAt: liveItem.startedAt,
+              pausedAt: liveItem.pausedAt,
+              pausedSeconds: liveItem.pausedSeconds,
+              endedAt: null,
+              durationSeconds: 0,
+              localDate: liveItem.localDate,
+              updatedAt: liveItem.updatedAt,
+            })
+            .catch(() => {});
         } else {
           setPolledLiveSession(null);
+          // Reconcile any stale active/paused partner focus rows in Dexie
+          const staleRows = await db.focusSessions
+            .filter(
+              (fs) =>
+                (fs.status === "active" || fs.status === "paused") &&
+                (fs.userId === initialBundle.partnerUserId ||
+                  (Boolean(fs.userId) && fs.userId !== initialBundle.currentUserId) ||
+                  fs.profileId === otherProfile.id)
+            )
+            .toArray()
+            .catch(() => []);
+          if (staleRows.length > 0) {
+            const nowIso = new Date().toISOString();
+            await Promise.all(
+              staleRows.map((row) => {
+                const isLastCompleted = data.lastCompletedSession?.id === row.id;
+                return db.focusSessions
+                  .update(row.id, {
+                    status: isLastCompleted ? "completed" : "cancelled",
+                    durationSeconds: isLastCompleted
+                      ? data.lastCompletedSession!.durationSeconds
+                      : row.durationSeconds,
+                    endedAt:
+                      (isLastCompleted ? data.lastCompletedSession!.endedAt : null) ??
+                      nowIso,
+                    updatedAt: nowIso,
+                  })
+                  .catch(() => {});
+              })
+            );
+          }
         }
 
         if (data.recentReactions?.length) {
@@ -492,12 +648,35 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
       }
     };
 
-    const interval = setInterval(pollLive, 15_000);
+    void pollLive();
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      void pollLive();
+    }, 5_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void pollLive();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
     return () => {
       active = false;
       clearInterval(interval);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
     };
-  }, [otherProfile.id, otherProfile.slot]);
+  }, [
+    initialBundle.partnerConnected,
+    initialBundle.partnerUserId,
+    initialBundle.currentUserId,
+    otherProfile.id,
+    otherProfile.slot,
+  ]);
 
   const livePartnerSession = useMemo(() => {
     const fromDexie =
@@ -972,6 +1151,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     routineCompletions,
     focusSessions,
     reactions,
+    dsaActivity: initialBundle.dsaActivity ?? [],
     myActiveFocusSession,
     livePartnerSession,
     createPartnerTask,

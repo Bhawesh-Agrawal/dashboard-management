@@ -211,6 +211,7 @@ export function PartnerHubClient({
           routines={sync.routines}
           routineCompletions={sync.routineCompletions}
           focusSessions={sync.focusSessions}
+          dsaActivity={sync.dsaActivity}
           livePartnerSession={sync.livePartnerSession}
           onToggleTask={sync.togglePartnerTask}
           onToggleTaskShare={(id, nextShare) =>
@@ -295,6 +296,7 @@ export function PartnerHubClient({
           routines={sync.routines}
           routineCompletions={sync.routineCompletions}
           focusSessions={sync.focusSessions}
+          dsaActivity={sync.dsaActivity}
           onOpenSettings={() => setTab("settings")}
           onCheer={(type, id) =>
             sync.sendReaction({ targetType: type, targetId: id, emoji: "👏" }).then(() => {})

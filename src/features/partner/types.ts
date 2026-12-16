@@ -115,8 +115,23 @@ export interface PartnerReactionItem {
   createdAt: string;
 }
 
+export interface PartnerDsaActivityItem {
+  id: string;
+  userId: string;
+  ownerSlot: ProfileSlotValue;
+  problemTitle: string;
+  difficulty: string | null;
+  classification: string;
+  timeSpentMin: number;
+  attemptDate: string;
+  attemptedAt: string;
+  isRevision: boolean;
+}
+
 export interface PartnerBundle {
   slot: ProfileSlotValue;
+  currentUserId: string;
+  partnerUserId: string | null;
   partnerConnected: boolean;
   inviteCode: string | null;
   activeProfile: PartnerProfileSummary;
@@ -126,5 +141,6 @@ export interface PartnerBundle {
   routineCompletions: PartnerRoutineCompletionItem[];
   focusSessions: PartnerFocusSessionItem[];
   reactions: PartnerReactionItem[];
+  dsaActivity: PartnerDsaActivityItem[];
   serverTime: string;
 }

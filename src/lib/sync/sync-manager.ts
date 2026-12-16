@@ -277,6 +277,9 @@ class SyncManager {
 
     try {
       const response = await fetch("/api/sync/seed", { credentials: "include" });
+      if (response.status === 401) {
+        return;
+      }
       if (!response.ok) throw new Error(`Seed failed: ${response.status}`);
 
       const data = await response.json();
@@ -884,6 +887,9 @@ class SyncManager {
         ? `/api/sync/delta?since=${encodeURIComponent(since)}`
         : "/api/sync/delta";
       const response = await fetch(deltaUrl, { credentials: "include" });
+      if (response.status === 401) {
+        return;
+      }
       if (!response.ok) throw new Error(`Pull failed: ${response.status}`);
 
       const data = await response.json();

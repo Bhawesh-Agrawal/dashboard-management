@@ -608,6 +608,38 @@ if (typeof db.on === "function") {
   });
 }
 
+export const SYNC_STORAGE_KEYS = {
+  INITIAL_SEED_DONE: "acc_initial_seed_done_v1",
+  SEED_SCHEMA_VERSION: "acc_seed_schema_version",
+  ACTIVE_USER_ID: "acc_active_user_id_v1",
+} as const;
+
+/**
+ * Clears all local IndexedDB (Dexie) tables cleanly so switching accounts
+ * or signing out never leaks habits, tasks, or stats to another user.
+ */
+export async function clearAllDexieTables(): Promise<void> {
+  if (!db || !Array.isArray(db.tables)) return;
+  await Promise.all(
+    db.tables.map((table) => table.clear().catch(() => {}))
+  );
+}
+
+/**
+ * Clears local Dexie tables and sync user tracking flags on sign-out / account switch.
+ */
+export async function resetLocalSyncState(): Promise<void> {
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(SYNC_STORAGE_KEYS.INITIAL_SEED_DONE);
+      window.localStorage.removeItem(SYNC_STORAGE_KEYS.ACTIVE_USER_ID);
+    } catch {
+      // Ignore storage failures
+    }
+  }
+  await clearAllDexieTables();
+}
+
 /**
  * Safely enqueue an offline-first mutation into the durable Dexie outbox.
  * Coalesces pending mutations targeting the same (table, recordId).

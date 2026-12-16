@@ -17,6 +17,7 @@ export default function PartnerHomePage() {
       routines={ctx.routines}
       routineCompletions={ctx.routineCompletions}
       focusSessions={ctx.focusSessions}
+      dsaActivity={ctx.dsaActivity}
       livePartnerSession={ctx.livePartnerSession}
       onToggleTask={ctx.togglePartnerTask}
       onToggleTaskShare={(id, nextShare) =>

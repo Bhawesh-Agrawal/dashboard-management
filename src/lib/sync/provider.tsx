@@ -12,9 +12,11 @@ import {
 import { usePathname } from "next/navigation";
 import { syncManager } from "./sync-manager";
 import { subscribeToRealtime } from "./realtime";
+import { SYNC_STORAGE_KEYS, clearAllDexieTables } from "./db";
+import { createClient as createSupabaseClient } from "@/features/auth/lib/supabase-browser";
 
-const INITIAL_SEED_DONE_KEY = "acc_initial_seed_done_v1";
-const SEED_SCHEMA_VERSION_KEY = "acc_seed_schema_version";
+const INITIAL_SEED_DONE_KEY = SYNC_STORAGE_KEYS.INITIAL_SEED_DONE;
+const SEED_SCHEMA_VERSION_KEY = SYNC_STORAGE_KEYS.SEED_SCHEMA_VERSION;
 const CURRENT_SEED_SCHEMA_VERSION = "v6";
 const FOREGROUND_PULL_THROTTLE_MS = 30_000;
 
@@ -53,7 +55,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const isAuthRoute =
     pathname === "/login" ||
     pathname === "/signup" ||
-    pathname.startsWith("/auth");
+    pathname.startsWith("/auth") ||
+    pathname.startsWith("/partner/join") ||
+    pathname === "/offline";
 
   const [isSeeding, setIsSeeding] = useState(false);
   const [isReady, setIsReady] = useState(true);
@@ -72,18 +76,52 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   // ─── Initialize sync once authenticated (never on /login before auth) ─
 
   useEffect(() => {
-    if (isAuthRoute || hasInitializedRef.current) return;
+    if (isAuthRoute) {
+      hasInitializedRef.current = false;
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = null;
+      return;
+    }
+    if (hasInitializedRef.current) return;
     hasInitializedRef.current = true;
     let cancelled = false;
 
     async function init() {
       try {
+        const supabase = createSupabaseClient();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!session?.user?.id) {
+          hasInitializedRef.current = false;
+          return;
+        }
+        const currentUserId = session.user.id;
+
         // Request persistent IndexedDB storage so the browser won't evict offline state
         if (typeof navigator !== "undefined" && navigator.storage?.persist) {
           void navigator.storage.persist().catch(() => {});
         }
         setIsReady(true);
+
+        const previousUserId =
+          typeof window !== "undefined"
+            ? window.localStorage.getItem(SYNC_STORAGE_KEYS.ACTIVE_USER_ID)
+            : null;
+        const userSwitched = previousUserId !== currentUserId;
+        if (userSwitched) {
+          await clearAllDexieTables();
+          if (typeof window !== "undefined") {
+            window.localStorage.removeItem(INITIAL_SEED_DONE_KEY);
+            window.localStorage.setItem(
+              SYNC_STORAGE_KEYS.ACTIVE_USER_ID,
+              currentUserId
+            );
+          }
+        }
+
         const alreadySeeded =
+          !userSwitched &&
           typeof window !== "undefined" &&
           window.localStorage.getItem(INITIAL_SEED_DONE_KEY) === "1";
         const seededVersion =
@@ -96,8 +134,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         const taskCount = await db.tasks.count();
 
         let seededNow = false;
-        if ((!alreadySeeded && taskCount === 0) || needsSchemaBackfill) {
-          // Fresh device or v3->v5 schema upgrade: hydrate all read-model tables cleanly
+        if ((!alreadySeeded && taskCount === 0) || needsSchemaBackfill || userSwitched) {
+          // Fresh device, account switch, or schema upgrade: hydrate all read-model tables cleanly
           setIsSeeding(true);
           try {
             await syncManager.seedAll();

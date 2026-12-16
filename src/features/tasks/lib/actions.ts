@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { getCurrentUserId } from "@/lib/auth";
 import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
+import { ensureProfilesForOwner } from "@/features/partner/lib/actor";
 
 /**
  * Lightweight course list for the Link-to picker (called from client components).
@@ -58,6 +59,7 @@ export async function createTask(data: {
   // If courseId is set, domain is implicit "Academics" — no domainId needed
 
   const userId = await getCurrentUserId();
+  const ownerProfiles = await ensureProfilesForOwner(userId).catch(() => null);
   const task = await prisma.task.create({
     data: {
       title: data.title,
@@ -70,6 +72,8 @@ export async function createTask(data: {
       starred: data.starred ?? false,
       estimatedDuration: data.estimatedDuration ?? null,
       userId,
+      profileId: ownerProfiles?.primary.id ?? null,
+      shareWithPartner: ownerProfiles?.primary.shareTodos ?? true,
     },
   });
 

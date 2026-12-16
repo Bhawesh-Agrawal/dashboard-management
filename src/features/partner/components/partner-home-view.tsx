@@ -5,6 +5,7 @@ import {
   CalendarClock,
   Check,
   Clock,
+  Code2,
   Eye,
   EyeOff,
   Flame,
@@ -25,6 +26,7 @@ import {
   isRoutineScheduledOnDate,
 } from "../lib/analytics-pure";
 import type {
+  PartnerDsaActivityItem,
   PartnerFocusSessionItem,
   PartnerProfileSummary,
   PartnerRoutineCompletionItem,
@@ -47,6 +49,7 @@ interface PartnerHomeViewProps {
   routines: PartnerRoutineItem[];
   routineCompletions: PartnerRoutineCompletionItem[];
   focusSessions: PartnerFocusSessionItem[];
+  dsaActivity?: PartnerDsaActivityItem[];
   livePartnerSession: PartnerFocusSessionItem | null;
   onToggleTask: (taskId: string) => Promise<void>;
   onToggleTaskShare: (taskId: string, nextShare: boolean) => Promise<void>;
@@ -166,6 +169,7 @@ export function PartnerHomeView({
   routines,
   routineCompletions,
   focusSessions,
+  dsaActivity = [],
   livePartnerSession,
   onToggleTask,
   onToggleTaskShare,
@@ -1006,6 +1010,66 @@ export function PartnerHomeView({
               })}
             </div>
           )}
+
+          {(() => {
+            const scopedDsaForDay = dsaActivity.filter(
+              (a) =>
+                a.attemptDate === selectedDate && matchesScope(a.ownerSlot)
+            );
+            if (scopedDsaForDay.length === 0) return null;
+            return (
+              <div className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 space-y-2.5 mt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Code2 className="h-4 w-4 text-[#8C5E3C]" />
+                    <h3 className="text-sm font-bold partner-serif">
+                      DSA Practice
+                    </h3>
+                  </div>
+                  <span className="rounded-full bg-[#FAF8F4] dark:bg-[#1B1410] px-2.5 py-0.5 text-[11px] font-bold text-muted-foreground">
+                    {scopedDsaForDay.length}{" "}
+                    {scopedDsaForDay.length === 1 ? "attempt" : "attempts"}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {scopedDsaForDay.slice(0, 6).map((item) => {
+                    const owner =
+                      item.ownerSlot === activeProfile.slot
+                        ? activeProfile
+                        : otherProfile;
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2.5 rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] px-3 py-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <PartnerAvatar
+                            name={owner.displayName}
+                            avatarUrl={owner.avatarUrl}
+                            color={owner.identityColor}
+                            size="xs"
+                          />
+                          <span className="text-xs font-bold truncate">
+                            {item.problemTitle}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0 text-[10px] font-bold text-muted-foreground">
+                          {item.difficulty && (
+                            <span className="rounded-full bg-[#EFEAE1] dark:bg-[#1B1410] px-2 py-0.5 capitalize">
+                              {item.difficulty}
+                            </span>
+                          )}
+                          <span className="rounded-full bg-[#EFEAE1] dark:bg-[#1B1410] px-2 py-0.5 tabular-nums">
+                            {item.timeSpentMin}m
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </section>
       </div>
     </div>

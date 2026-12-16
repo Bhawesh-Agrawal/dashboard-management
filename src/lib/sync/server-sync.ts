@@ -855,7 +855,9 @@ export async function handleSyncUpsert(
           id: id as string,
           userId,
           profileId: (taskData.profileId as string | undefined) ?? activeProfileId,
-          shareWithPartner: (taskData.shareWithPartner as boolean | undefined) ?? false,
+          shareWithPartner:
+            (taskData.shareWithPartner as boolean | undefined) ??
+            ownerProfiles.primary.shareTodos,
           scheduledStart: (taskData.scheduledStart as string | null | undefined) ?? null,
           scheduledEnd: (taskData.scheduledEnd as string | null | undefined) ?? null,
           title: taskData.title,

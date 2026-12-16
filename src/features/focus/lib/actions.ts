@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { getTodayInTimezone, parseDateOnly } from "@/lib/timezone";
 import { getUserTimezone } from "@/lib/timezone-server";
 import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
+import { ensureProfilesForOwner } from "@/features/partner/lib/actor";
 import { getActiveFocusSession } from "./queries";
 import type {
   ActiveFocusTimerState,
@@ -210,12 +211,13 @@ export async function startFocusSessionAction(
     }
 
     const now = getNow();
-    const [timezone, existingActive, resolved] = await Promise.all([
+    const [timezone, existingActive, resolved, ownerProfiles] = await Promise.all([
       getUserTimezone(userId),
       prisma.focusSession.findMany({
         where: { userId, status: { in: ["active", "paused"] } },
       }),
       resolveTargetDetails(userId, input),
+      ensureProfilesForOwner(userId).catch(() => null),
     ]);
     const localDate = parseDateOnly(getTodayInTimezone(timezone, now));
 
@@ -250,6 +252,8 @@ export async function startFocusSessionAction(
     const created = await prisma.focusSession.create({
       data: {
         userId,
+        profileId: ownerProfiles?.primary.id ?? null,
+        shareWithPartner: ownerProfiles?.primary.shareLiveFocus ?? true,
         mode: input.mode,
         targetType: input.targetType,
         status: "active",
@@ -435,7 +439,10 @@ export async function logManualFocusSessionAction(
   try {
     const userId = await getCurrentUserId();
     const input = ManualLogSchema.parse(rawInput);
-    const resolved = await resolveTargetDetails(userId, input);
+    const [resolved, ownerProfiles] = await Promise.all([
+      resolveTargetDetails(userId, input),
+      ensureProfilesForOwner(userId).catch(() => null),
+    ]);
     const endedAt = getNow();
     const durationSeconds = input.durationMinutes * 60;
     const startedAt = new Date(endedAt.getTime() - durationSeconds * 1000);
@@ -443,6 +450,8 @@ export async function logManualFocusSessionAction(
     await prisma.focusSession.create({
       data: {
         userId,
+        profileId: ownerProfiles?.primary.id ?? null,
+        shareWithPartner: ownerProfiles?.primary.shareLiveFocus ?? true,
         mode: input.mode,
         targetType: input.targetType,
         status: "completed",

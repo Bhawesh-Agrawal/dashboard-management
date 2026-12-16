@@ -17,6 +17,7 @@ export default function PartnerStatsPage() {
       routines={ctx.routines}
       routineCompletions={ctx.routineCompletions}
       focusSessions={ctx.focusSessions}
+      dsaActivity={ctx.dsaActivity}
       onOpenSettings={() => router.push("/p/settings")}
       onCheer={(type, id) =>
         ctx.sendReaction({ targetType: type, targetId: id, emoji: "👏" }).then(() => {})

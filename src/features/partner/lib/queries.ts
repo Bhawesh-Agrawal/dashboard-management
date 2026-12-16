@@ -4,6 +4,7 @@ import { getNow } from "@/lib/clock";
 import type { ActiveActor, PersonProfileRecord } from "./actor";
 import type {
   PartnerBundle,
+  PartnerDsaActivityItem,
   PartnerFocusSessionItem,
   PartnerProfileSummary,
   PartnerReactionItem,
@@ -120,6 +121,7 @@ export async function getPartnerBundle(actor: ActiveActor): Promise<PartnerBundl
     rawFocusSessions,
     focusTotalsByTask,
     rawReactions,
+    rawDsaAttempts,
   ] = await Promise.all([
     prisma.task.findMany({
       where: taskWhere,
@@ -252,6 +254,32 @@ export async function getPartnerBundle(actor: ActiveActor): Promise<PartnerBundl
       orderBy: { createdAt: "desc" },
       take: 60,
     }),
+
+    typeof prisma.dsaAttempt?.findMany === "function"
+      ? prisma.dsaAttempt.findMany({
+          where: {
+            userId: { in: focusUserIds },
+            attemptDate: { gte: since180d },
+          },
+          select: {
+            id: true,
+            userId: true,
+            attemptDate: true,
+            attemptedAt: true,
+            classification: true,
+            timeSpentMin: true,
+            isRevision: true,
+            problem: {
+              select: {
+                title: true,
+                difficulty: true,
+              },
+            },
+          },
+          orderBy: { attemptedAt: "desc" },
+          take: 200,
+        })
+      : Promise.resolve([]),
   ]);
 
   const focusedMinutesByTaskId = new Map<string, number>();
@@ -382,8 +410,35 @@ export async function getPartnerBundle(actor: ActiveActor): Promise<PartnerBundl
     createdAt: r.createdAt.toISOString(),
   }));
 
+  const partnerSharesDsa =
+    hasPartner &&
+    (otherProfile!.shareTodos ||
+      otherProfile!.shareHabits ||
+      otherProfile!.shareRoutines);
+
+  const dsaActivity: PartnerDsaActivityItem[] = rawDsaAttempts
+    .filter((a) => {
+      const slot = resolveOwnerSlot(a.userId);
+      if (slot === "primary") return true;
+      return partnerSharesDsa;
+    })
+    .map((a) => ({
+      id: a.id,
+      userId: a.userId,
+      ownerSlot: resolveOwnerSlot(a.userId),
+      problemTitle: a.problem.title,
+      difficulty: a.problem.difficulty,
+      classification: a.classification,
+      timeSpentMin: a.timeSpentMin,
+      attemptDate: a.attemptDate.toISOString().split("T")[0],
+      attemptedAt: a.attemptedAt.toISOString(),
+      isRevision: a.isRevision,
+    }));
+
   return {
     slot: "primary",
+    currentUserId: userId,
+    partnerUserId: hasPartner ? partnerUserId : null,
     partnerConnected: hasPartner,
     inviteCode: activePartnership?.inviteCode ?? pendingInvite?.inviteCode ?? null,
     activeProfile: toProfileSummary(activeProfile),
@@ -395,6 +450,7 @@ export async function getPartnerBundle(actor: ActiveActor): Promise<PartnerBundl
     routineCompletions,
     focusSessions,
     reactions,
+    dsaActivity,
     serverTime: now.toISOString(),
   };
 }

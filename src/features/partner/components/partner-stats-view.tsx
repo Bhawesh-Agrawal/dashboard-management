@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import {
   BarChart3,
   CheckCircle2,
+  Code2,
   Flame,
   Sparkles,
   Target,
@@ -19,6 +20,7 @@ import {
   type HeatmapCategoryFilter,
 } from "../lib/analytics-pure";
 import type {
+  PartnerDsaActivityItem,
   PartnerFocusSessionItem,
   PartnerProfileSummary,
   PartnerRoutineCompletionItem,
@@ -36,6 +38,7 @@ interface PartnerStatsViewProps {
   routines: PartnerRoutineItem[];
   routineCompletions: PartnerRoutineCompletionItem[];
   focusSessions: PartnerFocusSessionItem[];
+  dsaActivity?: PartnerDsaActivityItem[];
   onOpenSettings?: () => void;
   onCheer: (
     targetType: "task" | "routine_completion" | "focus_session",
@@ -205,6 +208,7 @@ export function PartnerStatsView({
   routines,
   routineCompletions,
   focusSessions,
+  dsaActivity = [],
   onOpenSettings,
   onCheer,
 }: PartnerStatsViewProps) {
@@ -978,6 +982,76 @@ export function PartnerStatsView({
           </div>
         </div>
       </section>
+
+      {/* Synced DSA Practice Comparison */}
+      {dsaActivity.length > 0 && (() => {
+        const rangeDays = range === "today" ? 0 : range === "7d" ? 6 : 29;
+        const myCutoff = addDaysToDateStr(myTodayStr, -rangeDays);
+        const partnerCutoff = addDaysToDateStr(partnerTodayStr, -rangeDays);
+        const myDsa = dsaActivity.filter(
+          (a) => a.ownerSlot === activeProfile.slot && a.attemptDate >= myCutoff
+        );
+        const partnerDsa = dsaActivity.filter(
+          (a) => a.ownerSlot === otherProfile.slot && a.attemptDate >= partnerCutoff
+        );
+        const myMins = myDsa.reduce((s, a) => s + a.timeSpentMin, 0);
+        const partnerMins = partnerDsa.reduce((s, a) => s + a.timeSpentMin, 0);
+        return (
+          <section className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Code2 className="h-4 w-4 text-[#8C5E3C]" />
+                <h2 className="text-base font-bold partner-serif">DSA Practice</h2>
+              </div>
+              <span className="text-[11px] font-semibold text-muted-foreground">
+                Auto-synced from DSA
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <PartnerAvatar
+                    name={activeProfile.displayName}
+                    avatarUrl={activeProfile.avatarUrl}
+                    color={activeProfile.identityColor}
+                    size="sm"
+                  />
+                  <div>
+                    <p className="text-xs font-bold">{activeProfile.displayName}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {myMins}m practiced
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xl font-extrabold partner-serif tabular-nums">
+                  {myDsa.length}
+                </span>
+              </div>
+              {partnerConnected && (
+                <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <PartnerAvatar
+                      name={otherProfile.displayName}
+                      avatarUrl={otherProfile.avatarUrl}
+                      color={otherProfile.identityColor}
+                      size="sm"
+                    />
+                    <div>
+                      <p className="text-xs font-bold">{otherProfile.displayName}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {partnerMins}m practiced
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xl font-extrabold partner-serif tabular-nums">
+                    {partnerDsa.length}
+                  </span>
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })()}
     </div>
   );
 }

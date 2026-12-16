@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSync } from "@/lib/sync/provider";
+import { resetLocalSyncState } from "@/lib/sync/db";
 import { createClient } from "@/features/auth/lib/supabase-browser";
 import { usePartnerSync } from "../lib/use-partner-sync";
 import type { PartnerBundle, PartnerRoutineItem, PartnerTaskItem } from "../types";
@@ -109,6 +110,7 @@ export function PartnerAppShell({
   };
 
   async function handleSignOut() {
+    await resetLocalSyncState();
     const supabase = createClient();
     await supabase.auth.signOut();
     window.location.href = "/login";

@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { logout } from "@/features/auth/lib/actions";
 import { useSync } from "@/lib/sync/provider";
 import { cn } from "@/lib/utils";
-import { RefreshCw, LogOut, Search } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import { DailyNoteButton } from "@/features/notes/components/DailyNoteButton";
+import { LogoutButton } from "@/components/shared/logout-button";
 import { useState } from "react";
 import { getNavItems } from "@/config/navigation";
 
@@ -102,15 +102,10 @@ export function Sidebar() {
             </span>
           )}
         </button>
-        <form action={logout}>
-          <button
-            type="submit"
-            className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-sidebar-foreground hover:bg-sidebar-accent/50 transition-colors"
-          >
-            <LogOut className="h-4 w-4 shrink-0 opacity-60" />
-            Sign Out
-          </button>
-        </form>
+        <LogoutButton
+          className="rounded-md px-3 py-2 text-sm text-sidebar-foreground hover:bg-sidebar-accent/50"
+          iconClassName="opacity-60"
+        />
       </div>
     </aside>
   );

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { createClient } from "@/features/auth/lib/supabase-browser";
+import { resetLocalSyncState } from "@/lib/sync/db";
 import { cn } from "@/lib/utils";
 import {
   buildDiceBearAvatarUrl,
@@ -285,6 +286,7 @@ export function PartnerSettingsView({
   }
 
   async function handleSignOut() {
+    await resetLocalSyncState();
     const supabase = createClient();
     await supabase.auth.signOut();
     window.location.href = "/login";

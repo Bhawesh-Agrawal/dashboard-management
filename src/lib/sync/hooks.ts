@@ -260,6 +260,7 @@ export interface CreateTaskInput {
   projectId?: string;
   starred?: boolean;
   estimatedDuration?: number;
+  shareWithPartner?: boolean;
 }
 
 export async function createTask(data: CreateTaskInput): Promise<string> {
@@ -294,6 +295,7 @@ export async function createTask(data: CreateTaskInput): Promise<string> {
     completedAt: null,
     estimatedDuration: data.estimatedDuration ?? null,
     sortPriority: null,
+    shareWithPartner: data.shareWithPartner ?? true,
     createdAt: updatedAt,
     updatedAt,
     courseName,

@@ -1,9 +1,11 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/features/auth/lib/supabase-server";
 import { isSignupAllowed } from "@/features/auth/lib/signup-guard";
 import { sanitizeReturnUrl } from "@/features/auth/lib/return-url";
+import { getPublicOriginFromHeaders } from "@/lib/public-origin";
 
 export async function login(formData: FormData) {
   const supabase = await createClient();
@@ -36,20 +38,25 @@ export async function signup(formData: FormData) {
   const rawAppMode = formData.get("appMode");
   const preferredAppMode = rawAppMode === "partner_lite" ? "partner_lite" : "full";
   const displayName = (formData.get("displayName") as string | null)?.trim() || undefined;
+  let origin: string;
+  try {
+    const hdrs = await headers();
+    origin = getPublicOriginFromHeaders(hdrs);
+  } catch {
+    origin = getPublicOriginFromHeaders(new Headers());
+  }
+  const nextPath = preferredAppMode === "partner_lite" ? "/p" : "/today";
 
   const data = {
     email: formData.get("email") as string,
     password: formData.get("password") as string,
-    ...(rawAppMode || displayName
-      ? {
-          options: {
-            data: {
-              preferred_app_mode: preferredAppMode,
-              ...(displayName ? { display_name: displayName } : {}),
-            },
-          },
-        }
-      : {}),
+    options: {
+      emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(nextPath)}`,
+      data: {
+        preferred_app_mode: preferredAppMode,
+        ...(displayName ? { display_name: displayName } : {}),
+      },
+    },
   };
 
   const { data: signedUp, error } = await supabase.auth.signUp(data);

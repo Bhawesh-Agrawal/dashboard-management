@@ -26,6 +26,7 @@ export async function GET() {
             orderBy: { startedAt: "desc" },
             select: {
               id: true,
+              userId: true,
               mode: true,
               status: true,
               title: true,

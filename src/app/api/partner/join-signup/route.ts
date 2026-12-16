@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient as createServerSupabase } from "@/features/auth/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
+import { getPublicOriginFromHeaders } from "@/lib/public-origin";
 
 const JoinSignupSchema = z.object({
   code: z.string().trim().min(4).max(32),
@@ -42,11 +43,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const origin = getPublicOriginFromHeaders(
+      request.headers,
+      request.nextUrl.origin
+    );
+    const nextPath = connectImmediately
+      ? appMode === "partner_lite"
+        ? "/p"
+        : "/partner"
+      : appMode === "partner_lite"
+        ? "/p"
+        : "/today";
+
     const supabase = await createServerSupabase();
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
+        emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(nextPath)}`,
         data: {
           preferred_app_mode: appMode,
           display_name: displayName,

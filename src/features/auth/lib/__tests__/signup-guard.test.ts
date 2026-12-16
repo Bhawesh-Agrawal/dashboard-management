@@ -67,6 +67,12 @@ describe("ALLOW_SIGNUP guard", () => {
     expect(mockSignUp).toHaveBeenCalledWith({
       email: "user@example.com",
       password: "secret123",
+      options: {
+        emailRedirectTo: expect.stringContaining("/auth/callback"),
+        data: {
+          preferred_app_mode: "full",
+        },
+      },
     });
     expect(mockRedirect).toHaveBeenCalledWith(
       "/login?message=" + encodeURIComponent("Check your email for a confirmation link.")

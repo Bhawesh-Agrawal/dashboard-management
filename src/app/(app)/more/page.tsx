@@ -1,8 +1,7 @@
-import { logout } from "@/features/auth/lib/actions";
-import { LogOut } from "lucide-react";
 import Link from "next/link";
 import { getNavItems } from "@/config/navigation";
 import { SyncStatusIndicator } from "@/components/layout/sync-status-indicator";
+import { LogoutButton } from "@/components/shared/logout-button";
 
 // Group items by group, in display order
 const moreItems = getNavItems("more");
@@ -48,17 +47,11 @@ export default function MorePage() {
 
       <section className="space-y-2">
         <div className="rounded-xl border border-border bg-card overflow-hidden">
-          <form action={logout}>
-            <button
-              type="submit"
-              className="flex items-center gap-3 px-4 py-3 min-h-[44px] w-full text-left hover:bg-accent/50 transition-colors"
-            >
-              <LogOut className="h-4 w-4 text-muted-foreground shrink-0" />
-              <span className="flex-1 text-sm font-medium text-destructive">
-                Sign Out
-              </span>
-            </button>
-          </form>
+          <LogoutButton
+            className="px-4 py-3 min-h-[44px] hover:bg-accent/50"
+            iconClassName="text-muted-foreground"
+            labelClassName="flex-1 text-sm font-medium text-destructive"
+          />
         </div>
       </section>
     </div>

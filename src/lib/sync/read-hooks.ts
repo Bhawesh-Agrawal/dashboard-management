@@ -106,6 +106,38 @@ export function useGoogleCalendarEventsLocal(): SyncGoogleCalendarEvent[] {
   );
 }
 
+export function useCalendarSchedulesLocal(): {
+  schedules: Array<SyncClassSchedule & { semesterId: string | null }>;
+  semesters: SyncSemester[];
+} {
+  return (
+    useLiveQuery(async () => {
+      if (!("classSchedules" in db) || !("semesters" in db)) {
+        return { schedules: [], semesters: [] };
+      }
+      const [schedules, courses, semesters] = await Promise.all([
+        db.classSchedules.where("_deleted").equals(0).toArray(),
+        db.courses.where("_deleted").equals(0).toArray(),
+        db.semesters.toArray(),
+      ]);
+      const courseMap = new Map(courses.map((c) => [c.id, c]));
+      return {
+        schedules: schedules.map((s) => {
+          const course = courseMap.get(s.courseId);
+          return {
+            ...s,
+            courseName: course?.name ?? s.courseName,
+            courseCode: course?.code ?? s.courseCode,
+            courseColor: course?.color ?? s.courseColor,
+            semesterId: course?.semesterId ?? null,
+          };
+        }),
+        semesters,
+      };
+    }, []) ?? { schedules: [], semesters: [] }
+  );
+}
+
 function resolveCourseGradePointLocal(
   course: SyncCourse,
   semesterScale: string,

@@ -14,6 +14,12 @@ import {
   updateTimetableSlotAction,
 } from "@/features/schedule/lib/timetable-actions";
 import {
+  upsertLocalClassSchedules,
+  deleteLocalClassSchedule,
+  deleteLocalCourseSchedules,
+  syncDexieAfterServerAction,
+} from "@/lib/sync/local-mutations";
+import {
   addMinutesToHm,
   detectSlotOverlaps,
 } from "@/features/schedule/lib/timetable-utils";
@@ -120,18 +126,20 @@ export function TimetableManager({
           effectiveEndDate: semesterEndDate,
         });
         const courseName = courses.find((c) => c.id === courseId)?.name ?? "Course";
-        setSlots((prev) => [
-          ...prev,
-          ...res.created.map((r) => ({
-            id: r.id,
-            courseId: r.courseId,
-            courseName,
-            dayOfWeek: r.dayOfWeek,
-            startTime: r.startTime,
-            endTime: r.endTime,
-            location: r.location,
-          })),
-        ]);
+        const newSlots = res.created.map((r) => ({
+          id: r.id,
+          courseId: r.courseId,
+          courseName,
+          dayOfWeek: r.dayOfWeek,
+          startTime: r.startTime,
+          endTime: r.endTime,
+          location: r.location,
+          effectiveStartDate: r.effectiveStartDate,
+          effectiveEndDate: r.effectiveEndDate,
+        }));
+        setSlots((prev) => [...prev, ...newSlots]);
+        await upsertLocalClassSchedules(newSlots);
+        syncDexieAfterServerAction();
         setLocation("");
         toast.success(`Added ${res.created.length} class slot${res.created.length === 1 ? "" : "s"}`);
         router.refresh();
@@ -144,11 +152,24 @@ export function TimetableManager({
   function handleSaveEdit(slotId: string) {
     startTransition(async () => {
       try {
-        await updateTimetableSlotAction(slotId, {
+        const updated = await updateTimetableSlotAction(slotId, {
           startTime: editStart,
           endTime: editEnd,
           location: editLocation.trim() || null,
         });
+        await upsertLocalClassSchedules([
+          {
+            id: updated.id,
+            courseId: updated.courseId,
+            dayOfWeek: updated.dayOfWeek,
+            startTime: updated.startTime,
+            endTime: updated.endTime,
+            location: updated.location,
+            effectiveStartDate: updated.effectiveStartDate,
+            effectiveEndDate: updated.effectiveEndDate,
+          },
+        ]);
+        syncDexieAfterServerAction();
         setSlots((prev) =>
           prev.map((s) =>
             s.id === slotId
@@ -171,6 +192,8 @@ export function TimetableManager({
     startTransition(async () => {
       try {
         await deleteClassSchedule(slotId, target.courseId);
+        await deleteLocalClassSchedule(slotId);
+        syncDexieAfterServerAction();
         setSlots((prev) => prev.filter((s) => s.id !== slotId));
         toast.success("Slot deleted");
         router.refresh();
@@ -193,18 +216,20 @@ export function TimetableManager({
           location: duplicatingSlot.location,
           effectiveEndDate: semesterEndDate,
         });
-        setSlots((prev) => [
-          ...prev,
-          ...res.created.map((r) => ({
-            id: r.id,
-            courseId: r.courseId,
-            courseName: duplicatingSlot.courseName,
-            dayOfWeek: r.dayOfWeek,
-            startTime: r.startTime,
-            endTime: r.endTime,
-            location: r.location,
-          })),
-        ]);
+        const dupCreated = res.created.map((r) => ({
+          id: r.id,
+          courseId: r.courseId,
+          courseName: duplicatingSlot.courseName,
+          dayOfWeek: r.dayOfWeek,
+          startTime: r.startTime,
+          endTime: r.endTime,
+          location: r.location,
+          effectiveStartDate: r.effectiveStartDate,
+          effectiveEndDate: r.effectiveEndDate,
+        }));
+        setSlots((prev) => [...prev, ...dupCreated]);
+        await upsertLocalClassSchedules(dupCreated);
+        syncDexieAfterServerAction();
         setDuplicatingSlot(null);
         setDupDays([]);
         toast.success(`Duplicated to ${res.created.length} day(s)`);
@@ -222,6 +247,8 @@ export function TimetableManager({
     startTransition(async () => {
       try {
         const res = await bulkDeleteCourseSchedulesAction(bulkDeleteCourseId);
+        await deleteLocalCourseSchedules(bulkDeleteCourseId);
+        syncDexieAfterServerAction();
         setSlots((prev) => prev.filter((s) => s.courseId !== bulkDeleteCourseId));
         toast.success(`Deleted ${res.deleted} slots for ${cName}`);
         router.refresh();

@@ -3,6 +3,7 @@
 import { useTasks, useEvents, useDeletedEventIds } from "@/lib/sync/hooks";
 import {
   useAcademicCalendarEntriesLocal,
+  useCalendarSchedulesLocal,
   useGoogleCalendarEventsLocal,
   useUserPrefsLocal,
 } from "@/lib/sync/read-hooks";
@@ -19,6 +20,8 @@ export default function CalendarPageClient({
   const userPrefs = useUserPrefsLocal();
   const academicEntriesLocal = useAcademicCalendarEntriesLocal();
   const googleEventsLocal = useGoogleCalendarEventsLocal();
+  const { schedules: localSchedules, semesters: localSemesters } =
+    useCalendarSchedulesLocal();
 
   const effectiveTz =
     userTimezone ||
@@ -33,6 +36,8 @@ export default function CalendarPageClient({
       <CalendarView
         userTimezone={effectiveTz}
         deletedEventIds={deletedEventIds}
+        externalSemesters={localSemesters}
+        externalClassSchedules={localSchedules}
         externalAcademicEntries={academicEntriesLocal.map((e) => ({
           id: e.id,
           semesterId: e.semesterId,

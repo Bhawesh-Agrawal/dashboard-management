@@ -9,6 +9,7 @@ import {
   confirmTimetableImportAction,
   parseTimetableWithAiAction,
 } from "../lib/timetable-import-actions";
+import { syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 import {
   parseTimetableText,
   type BadTimetableRow,
@@ -159,6 +160,7 @@ export function TimetableImportPanel({
             res.createdCourses > 0 ? ` and created ${res.createdCourses} course(s)` : ""
           }`
         );
+        syncDexieAfterServerAction();
         setRows([]);
         setBadRows([]);
         setWarnings([]);

@@ -16,6 +16,13 @@ export function BriefTodayCard({
 }: {
   summary?: BriefTodaySummary | null;
 }) {
+  const headlineText =
+    summary && typeof summary.headline === "string"
+      ? summary.headline
+      : summary?.headline && typeof (summary.headline as unknown as { text?: string }).text === "string"
+        ? (summary.headline as unknown as { text: string }).text
+        : summary?.pushSummary;
+
   return (
     <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
       <div className="flex items-center justify-between gap-2">
@@ -31,9 +38,9 @@ export function BriefTodayCard({
       {summary ? (
         <div className="space-y-1">
           <p className="text-sm font-medium text-foreground">
-            {summary.headline ?? summary.pushSummary}
+            {headlineText}
           </p>
-          {summary.nextUpLine && (
+          {typeof summary.nextUpLine === "string" && summary.nextUpLine && (
             <p className="text-xs text-muted-foreground">{summary.nextUpLine}</p>
           )}
         </div>

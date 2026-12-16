@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useMemo, useState, useEffect, useRef, useCallback } from "react";
 import type { CalendarEvent } from "@/types";
+import type { DayOfWeek } from "@prisma/client";
 import { getCalendarEventsAction } from "@/features/calendar/lib/google-actions";
+import { generateOccurrences } from "@/features/attendance/lib/occurrences";
 import {
   academicEntriesToCalendarEvents,
   formatCalendarDayLabel,
@@ -1309,7 +1311,12 @@ function CalendarLegend() {
 
 // ─── Main CalendarView ────────────────────────────────────────────────────────
 
-import { db, type SyncGoogleCalendarEvent } from "@/lib/sync/db";
+import {
+  db,
+  type SyncClassSchedule,
+  type SyncGoogleCalendarEvent,
+  type SyncSemester,
+} from "@/lib/sync/db";
 
 export function CalendarView({
   userTimezone,
@@ -1318,6 +1325,8 @@ export function CalendarView({
   externalEvents,
   externalAcademicEntries,
   externalGoogleEvents,
+  externalSemesters,
+  externalClassSchedules,
 }: {
   userTimezone?: string;
   deletedEventIds?: string[];
@@ -1335,6 +1344,8 @@ export function CalendarView({
   }[];
   externalAcademicEntries?: AcademicCalendarEntryItem[];
   externalGoogleEvents?: SyncGoogleCalendarEvent[];
+  externalSemesters?: SyncSemester[];
+  externalClassSchedules?: Array<SyncClassSchedule & { semesterId: string | null }>;
 } = {}) {
   const isMobile = useIsMobile();
   const deleteEvent = useDeleteEvent();
@@ -1397,12 +1408,18 @@ export function CalendarView({
   const hasExternalSource = Boolean(externalTasks || externalEvents);
 
   // Fetch server-sourced events (classes, assessments, Google Calendar, Postgres-only events)
+  const inFlightFetchKeyRef = useRef<string | null>(null);
   const fetchEvents = useCallback(async (year: number, month: number) => {
     const startOfMonth = new Date(year, month - 1, 1);
     const endOfMonth = new Date(year, month + 2, 0, 23, 59, 59, 999);
 
     const startStr = toDateStr(startOfMonth);
     const endStr = toDateStr(endOfMonth);
+    const requestKey = `${startStr}_${endStr}_${effectiveTimezone ?? ""}_${hasExternalSource ? "1" : "0"}`;
+    if (inFlightFetchKeyRef.current === requestKey) {
+      return;
+    }
+    inFlightFetchKeyRef.current = requestKey;
     const academicPromise = fetch(
       `/api/academic-calendar?start=${encodeURIComponent(startStr)}&end=${encodeURIComponent(endStr)}`,
       { credentials: "include" }
@@ -1473,6 +1490,9 @@ export function CalendarView({
       setServerEvents(result.events as unknown as CalendarEvent[]);
     }
     await academicPromise;
+    if (inFlightFetchKeyRef.current === requestKey) {
+      inFlightFetchKeyRef.current = null;
+    }
     setLoading(false);
   }, [hasExternalSource, effectiveTimezone]);
 
@@ -1534,6 +1554,7 @@ export function CalendarView({
     const localTaskIds = new Set((externalTasks ?? []).map((t) => t.id));
 
     const merged: CalendarEvent[] = [];
+    const seenScheduleIds = new Set<string>();
 
     // Keep server-sourced items (classes, assessments, Google, plus any Postgres-only events not in Dexie)
     if (serverEvents.length > 0) {
@@ -1545,6 +1566,9 @@ export function CalendarView({
         if (ev.id.startsWith("event-")) {
           const rawEventId = extractRawEventId(ev.id);
           if (localEventIds.has(rawEventId) || deletedSet.has(rawEventId)) continue;
+        }
+        if (ev.id.startsWith("schedule-")) {
+          seenScheduleIds.add(ev.id);
         }
         merged.push(ev);
       }
@@ -1561,6 +1585,66 @@ export function CalendarView({
           type: "event",
           courseColor: g.sourceColor ?? undefined,
         });
+      }
+    }
+
+    // Expand local Dexie class schedules immediately (and offline / pre-sync)
+    if (externalClassSchedules && externalClassSchedules.length > 0 && externalSemesters && externalSemesters.length > 0) {
+      const schedBySem = new Map<string, typeof externalClassSchedules>();
+      for (const s of externalClassSchedules) {
+        if (!s.semesterId) continue;
+        const list = schedBySem.get(s.semesterId) ?? [];
+        list.push(s);
+        schedBySem.set(s.semesterId, list);
+      }
+      for (const sem of externalSemesters) {
+        const semEndStr = sem.endDate.slice(0, 10);
+        const semStartStr = sem.startDate.slice(0, 10);
+        if (semStartStr > rangeEndStr || semEndStr < rangeStartStr) continue;
+        const semSchedules = schedBySem.get(sem.id);
+        if (!semSchedules || semSchedules.length === 0) continue;
+        const scheduleMap = new Map(semSchedules.map((s) => [s.id, s]));
+        const occurrences = generateOccurrences({
+          schedules: semSchedules.map((s) => ({
+            id: s.id,
+            courseId: s.courseId,
+            dayOfWeek: s.dayOfWeek as DayOfWeek,
+            startTime: s.startTime,
+            endTime: s.endTime,
+            location: s.location,
+            effectiveStartDate: s.effectiveStartDate,
+            effectiveEndDate: s.effectiveEndDate,
+          })),
+          exceptions: [],
+          calendarEntries: effectiveAcademicEntries.filter(
+            (e) => e.semesterId === sem.id
+          ),
+          semesterId: sem.id,
+          semesterStartDate: sem.startDate,
+          semesterEndDate: sem.endDate,
+          startDate: rangeStartStr,
+          endDate: rangeEndStr,
+        });
+        for (const occ of occurrences) {
+          if (occ.status === "cancelled") continue;
+          const evId = `schedule-${occ.classScheduleId}-${occ.date}`;
+          if (seenScheduleIds.has(evId)) continue;
+          const schedule = scheduleMap.get(occ.classScheduleId);
+          if (!schedule) continue;
+          seenScheduleIds.add(evId);
+          merged.push({
+            id: evId,
+            title: schedule.courseName,
+            date: `${occ.date}T00:00:00.000Z`,
+            time: occ.startTime,
+            endTime: occ.endTime,
+            type: "class",
+            courseId: schedule.courseId,
+            courseName: schedule.courseCode || schedule.courseName,
+            courseColor: schedule.courseColor ?? undefined,
+            location: occ.location ?? undefined,
+          });
+        }
       }
     }
 
@@ -1598,6 +1682,10 @@ export function CalendarView({
     serverEvents,
     externalEvents,
     externalTasks,
+    externalGoogleEvents,
+    externalClassSchedules,
+    externalSemesters,
+    effectiveAcademicEntries,
     deletedEventIds,
     currentYear,
     currentMonth,

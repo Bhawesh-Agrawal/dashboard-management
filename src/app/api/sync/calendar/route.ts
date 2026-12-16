@@ -5,7 +5,7 @@ import {
   fetchGoogleCalendarEvents,
   isGoogleCalendarConnected,
 } from "@/features/calendar/lib/google-calendar";
-import { getCurrentSemester } from "@/features/semesters/lib/current";
+import { ownerWhere } from "@/lib/owner-scoping";
 import { getCalendarEntriesForSemester } from "@/features/semesters/lib/calendar-queries";
 import { generateOccurrences } from "@/features/attendance/lib/occurrences";
 import { formatDateOnly, getTodayInTimezone, isValidTimeZone } from "@/lib/timezone";
@@ -64,11 +64,21 @@ export async function POST(request: NextRequest) {
     const queryStart = new Date(startDate.getTime() - 24 * 60 * 60 * 1000);
     const queryEnd = new Date(endDate.getTime() + 24 * 60 * 60 * 1000);
 
-    // Fetch server-only data in parallel (including Postgres events created by AI/other tabs)
-    const [activeSemester, assessments, googleConnected, serverEvents] = await Promise.all([
-      getCurrentSemester(userId),
+    // Fetch server-only data in parallel (all semesters overlapping the calendar window)
+    const [overlappingSemesters, assessments, googleConnected, serverEvents] = await Promise.all([
+      prisma.semester.findMany({
+        where: {
+          ...ownerWhere(userId),
+          startDate: { lte: queryEnd },
+          endDate: { gte: queryStart },
+        },
+        orderBy: [{ isActive: "desc" }, { startDate: "desc" }],
+      }),
       prisma.assessment.findMany({
-        where: { date: { gte: startDate, lte: endDate } },
+        where: {
+          course: { semester: ownerWhere(userId) },
+          date: { gte: startDate, lte: endDate },
+        },
         include: { course: { select: { id: true, name: true, color: true } } },
       }),
       isGoogleCalendarConnected(userId),
@@ -87,44 +97,26 @@ export async function POST(request: NextRequest) {
       }).catch(() => []),
     ]);
 
-    // Fetch class schedules and academic calendar entries for the active semester
-    let classSchedules: Array<{
-      id: string;
-      courseId: string;
-      dayOfWeek: "MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN";
-      startTime: string;
-      endTime: string;
-      location: string | null;
-      effectiveStartDate: Date | null;
-      effectiveEndDate: Date | null;
-      course: { id: string; name: string; color: string | null; code: string | null };
-      exceptions: Array<{
-        id: string;
-        classScheduleId: string;
-        date: Date;
-        type: "cancelled" | "rescheduled";
-        newStartTime: string | null;
-        newEndTime: string | null;
-        newLocation: string | null;
-      }>;
-    }> = [];
-    let calendarEntries: Awaited<ReturnType<typeof getCalendarEntriesForSemester>> = [];
-    if (activeSemester) {
-      [classSchedules, calendarEntries] = await Promise.all([
-        prisma.classSchedule.findMany({
-          where: {
-            course: { semesterId: activeSemester.id },
-          },
-          include: {
-            course: { select: { id: true, name: true, color: true, code: true } },
-            exceptions: {
-              where: { date: { gte: startDate, lte: endDate } },
-            },
-          },
-        }),
-        getCalendarEntriesForSemester(userId, activeSemester.id),
-      ]);
-    }
+    const semesterIds = overlappingSemesters.map((s) => s.id);
+    const [allClassSchedules, allCalendarEntries] =
+      semesterIds.length > 0
+        ? await Promise.all([
+            prisma.classSchedule.findMany({
+              where: {
+                course: { semesterId: { in: semesterIds } },
+              },
+              include: {
+                course: { select: { id: true, name: true, color: true, code: true, semesterId: true } },
+                exceptions: {
+                  where: { date: { gte: startDate, lte: endDate } },
+                },
+              },
+            }),
+            Promise.all(
+              semesterIds.map((semId) => getCalendarEntriesForSemester(userId, semId))
+            ),
+          ])
+        : [[], []];
 
     // Google Calendar events
     let googleEvents: Awaited<ReturnType<typeof fetchGoogleCalendarEvents>> = [];
@@ -134,16 +126,20 @@ export async function POST(request: NextRequest) {
 
     const calendarEvents: CalendarEvent[] = [];
 
-    // Expand recurring class schedules via the pure Occurrence Engine
-    if (activeSemester && classSchedules.length > 0) {
-      const scheduleMap = new Map(classSchedules.map((s) => [s.id, s]));
+    // Expand recurring class schedules via the pure Occurrence Engine for every overlapping semester
+    for (let i = 0; i < overlappingSemesters.length; i++) {
+      const sem = overlappingSemesters[i];
+      const semSchedules = allClassSchedules.filter((s) => s.course.semesterId === sem.id);
+      if (semSchedules.length === 0) continue;
+
+      const scheduleMap = new Map(semSchedules.map((s) => [s.id, s]));
       const occurrences = generateOccurrences({
-        schedules: classSchedules,
-        exceptions: classSchedules.flatMap((s) => s.exceptions),
-        calendarEntries,
-        semesterId: activeSemester.id,
-        semesterStartDate: activeSemester.startDate,
-        semesterEndDate: activeSemester.endDate,
+        schedules: semSchedules,
+        exceptions: semSchedules.flatMap((s) => s.exceptions),
+        calendarEntries: allCalendarEntries[i] ?? [],
+        semesterId: sem.id,
+        semesterStartDate: sem.startDate,
+        semesterEndDate: sem.endDate,
         startDate: formatDateOnly(startDate),
         endDate: formatDateOnly(endDate),
       });

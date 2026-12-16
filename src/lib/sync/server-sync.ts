@@ -147,7 +147,6 @@ export async function fetchSyncPayload(
     prisma.classSchedule.findMany({
       where: {
         course: { semester: ownerFilter },
-        ...(hasValidSince ? { createdAt: { gte: sinceDate } } : {}),
       },
       include: {
         course: { select: { id: true, name: true, code: true, color: true } },

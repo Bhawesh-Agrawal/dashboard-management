@@ -7,6 +7,11 @@ import {
   createScheduleException,
   deleteScheduleException,
 } from "@/features/schedule/lib/actions";
+import {
+  upsertLocalClassSchedules,
+  deleteLocalClassSchedule,
+  syncDexieAfterServerAction,
+} from "@/lib/sync/local-mutations";
 import { DAY_NAMES } from "@/lib/constants";
 import type { ClassSchedule, ScheduleException } from "@prisma/client";
 import { Plus, X, CalendarOff, Clock } from "lucide-react";
@@ -156,7 +161,11 @@ function ScheduleRow({
             )}
           </button>
           <form
-            action={deleteClassSchedule.bind(null, schedule.id, courseId)}
+            action={async () => {
+              await deleteClassSchedule(schedule.id, courseId);
+              await deleteLocalClassSchedule(schedule.id);
+              syncDexieAfterServerAction();
+            }}
           >
             <button
               type="submit"
@@ -280,7 +289,7 @@ function AddScheduleForm({
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await createClassSchedule({
+    const created = await createClassSchedule({
       courseId,
       dayOfWeek: formData.get("dayOfWeek") as ClassSchedule["dayOfWeek"],
       startTime: formData.get("startTime") as string,
@@ -289,6 +298,10 @@ function AddScheduleForm({
       effectiveStartDate: (formData.get("effectiveStartDate") as string) || undefined,
       effectiveEndDate: (formData.get("effectiveEndDate") as string) || undefined,
     });
+    if (created?.id) {
+      await upsertLocalClassSchedules([created]);
+      syncDexieAfterServerAction();
+    }
 
     setLoading(false);
     onDone();

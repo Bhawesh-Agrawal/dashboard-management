@@ -354,16 +354,34 @@ export default function TodayPageClient({
     const latest = candidates[0];
     if (!latest) return null;
     const payloadAny = latest.payload as unknown as {
-      headline?: string;
+      headline?: string | { text?: string };
+      summary?: string | null;
       nextUpLine?: string | null;
+      nextUp?: { title?: string; startsAt?: string } | null;
       pushSummary?: string;
     };
+    const headlineText =
+      typeof payloadAny.headline === "string"
+        ? payloadAny.headline
+        : payloadAny.headline && typeof payloadAny.headline.text === "string"
+          ? payloadAny.headline.text
+          : payloadAny.summary ?? undefined;
+    const nextUpLine =
+      typeof payloadAny.nextUpLine === "string"
+        ? payloadAny.nextUpLine
+        : payloadAny.nextUp?.title
+          ? `${payloadAny.nextUp.title}${payloadAny.nextUp.startsAt ? ` · ${payloadAny.nextUp.startsAt}` : ""}`
+          : null;
+    const pushSummary =
+      typeof payloadAny.pushSummary === "string"
+        ? payloadAny.pushSummary
+        : headlineText || "Daily brief available";
     return {
       kind: latest.kind,
       forDate: latest.forDate,
-      headline: payloadAny.headline,
-      nextUpLine: payloadAny.nextUpLine ?? null,
-      pushSummary: payloadAny.pushSummary || payloadAny.headline || "Daily brief available",
+      headline: headlineText,
+      nextUpLine,
+      pushSummary,
     };
   }, [localBriefsState.morning, localBriefsState.midday, localBriefsState.evening]);
 

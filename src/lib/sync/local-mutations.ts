@@ -234,3 +234,61 @@ export async function patchLocalUserPrefs(
     updatedAt: new Date().toISOString(),
   });
 }
+
+export async function upsertLocalClassSchedules(
+  slots: Array<{
+    id: string;
+    courseId: string;
+    dayOfWeek: string;
+    startTime: string;
+    endTime: string;
+    location: string | null;
+    effectiveStartDate?: Date | string | null;
+    effectiveEndDate?: Date | string | null;
+    courseName?: string;
+    courseCode?: string | null;
+    courseColor?: string | null;
+  }>
+): Promise<void> {
+  if (slots.length === 0) return;
+  const rows = await Promise.all(
+    slots.map(async (s) => {
+      let courseName = s.courseName;
+      let courseCode = s.courseCode ?? null;
+      let courseColor = s.courseColor ?? null;
+      if (!courseName) {
+        const course = await db.courses.get(s.courseId).catch(() => undefined);
+        if (course) {
+          courseName = course.name;
+          courseCode = course.code;
+          courseColor = course.color;
+        }
+      }
+      return {
+        id: s.id,
+        courseId: s.courseId,
+        dayOfWeek: s.dayOfWeek,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        location: s.location,
+        effectiveStartDate: s.effectiveStartDate ? toIsoString(s.effectiveStartDate) : null,
+        effectiveEndDate: s.effectiveEndDate ? toIsoString(s.effectiveEndDate) : null,
+        courseName: courseName ?? "Course",
+        courseCode,
+        courseColor,
+        dirty: 0 as const,
+        _deleted: 0 as const,
+      };
+    })
+  );
+  await db.classSchedules.bulkPut(rows).catch(() => {});
+}
+
+export async function deleteLocalClassSchedule(id: string): Promise<void> {
+  await db.classSchedules.delete(id).catch(() => {});
+}
+
+export async function deleteLocalCourseSchedules(courseId: string): Promise<void> {
+  await db.classSchedules.where("courseId").equals(courseId).delete().catch(() => {});
+}
+

@@ -24,6 +24,7 @@ import {
   type QuickCreateKind,
 } from "./partner-quick-create-sheet";
 import { PartnerWelcomeTour } from "./partner-welcome-tour";
+import { PartnerNotificationPrompt } from "./partner-notification-prompt";
 
 type PartnerSyncValue = ReturnType<typeof usePartnerSync> & {
   openCreateSheet: (opts?: {
@@ -370,6 +371,10 @@ export function PartnerAppShell({
         <PartnerWelcomeTour
           activeProfile={partnerSync.activeProfile}
           partnerConnected={partnerSync.partnerConnected}
+        />
+
+        <PartnerNotificationPrompt
+          activeProfileId={partnerSync.activeProfile.id}
         />
       </div>
     </PartnerContext.Provider>

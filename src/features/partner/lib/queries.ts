@@ -45,7 +45,7 @@ export function toProfileSummary(p: PersonProfileRecord): PartnerProfileSummary 
   };
 }
 
-function makePlaceholderPartner(tz: string): PartnerProfileSummary {
+function makePlaceholderPartner(tz = "Asia/Kolkata"): PartnerProfileSummary {
   return {
     id: "unconnected-partner",
     slot: "partner",

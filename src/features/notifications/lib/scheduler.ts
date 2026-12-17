@@ -17,6 +17,8 @@ export type NotificationType =
   | "class_start"
   | "class_end"
   | "task_due"
+  | "routine_reminder"
+  | "partner_live_focus"
   | "calendar_event"
   | "morning_brief"
   | "midday_brief"
@@ -30,6 +32,8 @@ export const DEFAULT_ENABLED_TYPES: NotificationType[] = [
   "class_start",
   "class_end",
   "task_due",
+  "routine_reminder",
+  "partner_live_focus",
   "calendar_event",
   "morning_brief",
   "evening_brief",
@@ -41,6 +45,8 @@ export const DEFAULT_PRIORITY: Record<NotificationType, NotificationPriority> = 
   class_start: "critical",
   class_end: "critical",
   task_due: "normal",
+  routine_reminder: "normal",
+  partner_live_focus: "critical",
   calendar_event: "normal",
   morning_brief: "normal",
   midday_brief: "normal",
@@ -458,6 +464,98 @@ export async function generateTaskDueCandidates(
 }
 
 /**
+ * 3b. Routine & Habit Reminder — for routines with a scheduled specificTime on today's active day
+ * that have not yet been completed today (15-minute window before specificTime).
+ */
+export async function generateRoutineReminderCandidates(
+  userId: string,
+  now: Date,
+  timezone: string,
+  options?: { minutesBefore?: number; force?: boolean }
+): Promise<NotificationCandidate[]> {
+  if (typeof prisma.routine?.findMany !== "function") return [];
+
+  const local = getLocalTimeParts(now, timezone);
+  const minutesBefore = options?.minutesBefore ?? 15;
+  const dowCodes = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as const;
+  const todayCode = dowCodes[local.dayOfWeek];
+  const todayDate = new Date(`${local.dateOnly}T00:00:00.000Z`);
+
+  const [routines, profile] = await Promise.all([
+    prisma.routine.findMany({
+      where: {
+        userId,
+        specificTime: { not: null },
+      },
+      select: {
+        id: true,
+        name: true,
+        kind: true,
+        specificTime: true,
+        activeDays: true,
+        targetValue: true,
+        completions: {
+          where: { date: todayDate },
+          select: { value: true },
+        },
+      },
+    }),
+    typeof prisma.personProfile?.findUnique === "function"
+      ? prisma.personProfile
+          .findUnique({
+            where: { ownerUserId_slot: { ownerUserId: userId, slot: "primary" } },
+            select: { appMode: true },
+          })
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  const targetUrl = profile?.appMode === "partner_lite" ? "/p" : "/routines";
+  const candidates: NotificationCandidate[] = [];
+
+  for (const routine of routines) {
+    if (!routine.specificTime) continue;
+    if (
+      Array.isArray(routine.activeDays) &&
+      routine.activeDays.length > 0 &&
+      !routine.activeDays.includes(todayCode)
+    ) {
+      continue;
+    }
+
+    const goal = Math.max(1, routine.targetValue ?? 1);
+    const doneVal = routine.completions[0]?.value ?? 0;
+    if (doneVal >= goal) continue;
+
+    const match = routine.specificTime.match(/^(\d{1,2}):(\d{2})$/);
+    if (!match) continue;
+    const hh = Number(match[1]);
+    const mm = Number(match[2]);
+    if (Number.isNaN(hh) || Number.isNaN(mm) || hh > 23 || mm > 59) continue;
+
+    const scheduledTotalMin = hh * 60 + mm;
+    const diffMinutes = scheduledTotalMin - local.totalMinutes;
+    if (options?.force || (diffMinutes >= 0 && diffMinutes <= minutesBefore)) {
+      const timeStr = formatNotificationTime(hh, mm);
+      candidates.push({
+        userId,
+        type: "routine_reminder",
+        entityId: routine.id,
+        occurrenceDate: local.dateOnly,
+        scheduledFor: now,
+        dedupKey: buildDedupKey("routine_reminder", routine.id, local.dateOnly),
+        title: routine.kind === "habit" ? "Habit Reminder" : "Daily Routine Reminder",
+        body: `${routine.name} at ${timeStr}`,
+        url: targetUrl,
+        requireInteraction: false,
+      });
+    }
+  }
+
+  return candidates;
+}
+
+/**
  * 4. Calendar Event / Meeting Reminder (default 15 minutes before).
  */
 export async function generateCalendarEventCandidates(
@@ -721,11 +819,22 @@ export async function runNotificationScheduler(
     let quietHoursEnd = "06:30";
 
     try {
-      const prefs = await prisma.notificationPreference.findMany({
-        where: { userId },
-      });
+      const [prefs, personProfile] = await Promise.all([
+        prisma.notificationPreference.findMany({
+          where: { userId },
+        }),
+        typeof prisma.personProfile?.findUnique === "function"
+          ? prisma.personProfile
+              .findUnique({
+                where: { ownerUserId_slot: { ownerUserId: userId, slot: "primary" } },
+                select: { timezone: true },
+              })
+              .catch(() => null)
+          : Promise.resolve(null),
+      ]);
       const tzRow = prefs.find((p) => p.timezone);
       if (tzRow?.timezone) timezone = tzRow.timezone;
+      else if (personProfile?.timezone) timezone = personProfile.timezone;
 
       const morningPref = prefs.find((p) => p.type === "morning_brief");
       if (morningPref?.dailySummaryTime) morningTime = morningPref.dailySummaryTime;
@@ -763,6 +872,11 @@ export async function runNotificationScheduler(
     }
     if (!only || only === "task_due") {
       candidates.push(...(await generateTaskDueCandidates(userId, now, timezone, { force })));
+    }
+    if (!only || only === "routine_reminder") {
+      candidates.push(
+        ...(await generateRoutineReminderCandidates(userId, now, timezone, { force }))
+      );
     }
     if (!only || only === "calendar_event") {
       candidates.push(

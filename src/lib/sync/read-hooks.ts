@@ -478,8 +478,8 @@ export function useDsaDueSummaryLocal(): DsaDueSummary | null {
       timezone:
         prefs[0]?.timezone ||
         (typeof Intl !== "undefined"
-          ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
-          : "UTC"),
+          ? Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata"
+          : "Asia/Kolkata"),
     };
   }, []);
 
@@ -733,8 +733,8 @@ export function useDsaDashboardLocal(): {
       timezone:
         prefs[0]?.timezone ||
         (typeof Intl !== "undefined"
-          ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
-          : "UTC"),
+          ? Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata"
+          : "Asia/Kolkata"),
     };
   }, []);
 

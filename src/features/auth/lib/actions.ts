@@ -78,6 +78,7 @@ export async function signup(formData: FormData) {
           slot: "primary",
           appMode: preferredAppMode,
           displayName: displayName || "Me",
+          timezone: "Asia/Kolkata",
           identityColor: preferredAppMode === "partner_lite" ? "#F06A4E" : "#2563EB",
           accentColor: preferredAppMode === "partner_lite" ? "#F06A4E" : "#18181B",
         },

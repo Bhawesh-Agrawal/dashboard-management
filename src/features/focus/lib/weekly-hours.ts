@@ -64,10 +64,6 @@ export function formatWeekRangeLabel(
     month: "long",
     timeZone: "UTC",
   });
-  const eMonth = eDate.toLocaleDateString("en-US", {
-    month: "long",
-    timeZone: "UTC",
-  });
 
   if (sy === ey && sm === em) {
     return `${sMonth} ${sd}–${ed}`;

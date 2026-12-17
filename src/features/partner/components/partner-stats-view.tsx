@@ -869,13 +869,13 @@ export function PartnerStatsView({
             <GoalRing
               label="To-Dos"
               current={myToday.todosDone}
-              target={activeProfile.dailyTodoGoal}
+              target={myToday.todosTotal}
               color="#432E22"
             />
             <GoalRing
               label="Habits"
               current={myToday.habitsDone + myToday.routinesDone}
-              target={activeProfile.dailyHabitGoal}
+              target={myToday.habitsTotal + myToday.routinesTotal}
               color="#9C6B4E"
             />
             <GoalRing

@@ -10,8 +10,8 @@ import {
 } from "../timezone";
 
 describe("Timezone and Date Utilities", () => {
-  it("defaults to Asia/Kathmandu", () => {
-    expect(DEFAULT_TIMEZONE).toBe("Asia/Kathmandu");
+  it("defaults to Asia/Kolkata", () => {
+    expect(DEFAULT_TIMEZONE).toBe("Asia/Kolkata");
   });
 
   describe("formatDateOnly and parseDateOnly", () => {

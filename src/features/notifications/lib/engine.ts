@@ -139,6 +139,8 @@ const DELIVERY_GRACE_MS: Record<NotificationType, number> = {
   calendar_event: 10 * 60_000,
   class_start: 10 * 60_000,
   task_due: 15 * 60_000,
+  routine_reminder: 15 * 60_000,
+  partner_live_focus: 15 * 60_000,
   class_end: 30 * 60_000,
   travel_leave: 60 * 60_000,
   morning_brief: 3 * 3_600_000,
@@ -152,6 +154,8 @@ const HIGH_URGENCY_TYPES = new Set<NotificationType>([
   "class_start",
   "class_end",
   "task_due",
+  "routine_reminder",
+  "partner_live_focus",
   "travel_leave",
 ]);
 

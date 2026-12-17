@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { getTodayInTimezone, parseDateOnly } from "@/lib/timezone";
 import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
 import { getActiveActor } from "@/features/partner/lib/actor";
+import { notifyPartnerFocusStarted } from "@/features/partner/lib/push-notifications";
 import {
   embedRoutineIdInNotes,
   extractRoutineIdFromNotes,
@@ -184,6 +185,14 @@ export async function POST(request: NextRequest) {
           clientRequestId: payload.clientRequestId ?? null,
         },
       });
+
+      await notifyPartnerFocusStarted({
+        starterUserId: actor.userId,
+        sessionId: session.id,
+        sessionTitle: session.title,
+        mode: session.mode,
+        shareWithPartner: session.shareWithPartner,
+      }).catch(() => {});
 
       return NextResponse.json({
         session: serializeFocusSession(session, actor.slot),

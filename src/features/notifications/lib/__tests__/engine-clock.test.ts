@@ -225,7 +225,17 @@ vi.mock("@/lib/prisma", () => ({
 
 describe("Notification Engine Simulated-Clock Tests (Step 4)", () => {
   beforeEach(() => {
-    dbState.prefs = [];
+    dbState.prefs = [
+      {
+        userId: dbState.userId,
+        type: "daily_summary",
+        enabled: true,
+        priority: "normal",
+        quietHoursStart: null,
+        quietHoursEnd: null,
+        timezone: "Asia/Kathmandu",
+      },
+    ];
     dbState.sent = [];
     dbState.subs = [
       {

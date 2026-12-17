@@ -147,7 +147,7 @@ export async function ensureProfilesForOwner(userId: string): Promise<{
     })(),
   ]);
 
-  const tz = notifs?.timezone || "UTC";
+  const tz = notifs?.timezone || "Asia/Kolkata";
   const metaAppMode =
     authMeta?.preferred_app_mode === "partner_lite" ? "partner_lite" : "full";
   const metaDisplayName =

@@ -85,6 +85,7 @@ export async function POST(request: NextRequest) {
         slot: "primary",
         appMode,
         displayName,
+        timezone: "Asia/Kolkata",
         identityColor: appMode === "partner_lite" ? "#F06A4E" : "#2563EB",
         accentColor: appMode === "partner_lite" ? "#F06A4E" : "#18181B",
       },

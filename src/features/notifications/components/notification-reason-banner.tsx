@@ -9,6 +9,8 @@ const TYPE_LABELS: Record<NotificationType, string> = {
   class_start: "Class Start",
   class_end: "Class End / Attendance",
   task_due: "Task Reminders",
+  routine_reminder: "Habit & Routine Reminders",
+  partner_live_focus: "Partner Live Focus",
   calendar_event: "Calendar Events",
   morning_brief: "Morning Brief",
   midday_brief: "Midday Brief",

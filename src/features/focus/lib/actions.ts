@@ -9,6 +9,7 @@ import { getTodayInTimezone, parseDateOnly } from "@/lib/timezone";
 import { getUserTimezone } from "@/lib/timezone-server";
 import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
 import { ensureProfilesForOwner } from "@/features/partner/lib/actor";
+import { notifyPartnerFocusStarted } from "@/features/partner/lib/push-notifications";
 import { getActiveFocusSession } from "./queries";
 import type {
   ActiveFocusTimerState,
@@ -273,6 +274,14 @@ export async function startFocusSessionAction(
       },
       select: { id: true, title: true },
     });
+
+    await notifyPartnerFocusStarted({
+      starterUserId: userId,
+      sessionId: created.id,
+      sessionTitle: created.title,
+      mode: input.mode,
+      shareWithPartner: ownerProfiles?.primary.shareLiveFocus ?? true,
+    }).catch(() => {});
 
     revalidateFocusViews();
     return { ok: true, id: created.id, title: created.title };

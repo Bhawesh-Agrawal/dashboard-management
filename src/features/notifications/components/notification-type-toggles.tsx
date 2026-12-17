@@ -13,6 +13,8 @@ type NotificationType =
   | "class_start"
   | "class_end"
   | "task_due"
+  | "routine_reminder"
+  | "partner_live_focus"
   | "calendar_event"
   | "morning_brief"
   | "midday_brief"
@@ -45,6 +47,18 @@ const NOTIFICATION_TYPES: {
     label: "Task Reminders",
     description: "Reminders for tasks with an explicit due time",
     defaultPriority: "normal",
+  },
+  {
+    type: "routine_reminder",
+    label: "Habit & Routine Reminders",
+    description: "Reminders before scheduled daily habits and routines",
+    defaultPriority: "normal",
+  },
+  {
+    type: "partner_live_focus",
+    label: "Partner Live Focus",
+    description: "Instant alerts when your partner starts a live focus session",
+    defaultPriority: "critical",
   },
   {
     type: "calendar_event",

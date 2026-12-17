@@ -1,7 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  Bell,
+  BellOff,
   Camera,
   Check,
   Copy,
@@ -15,6 +17,11 @@ import {
 import { useTheme } from "next-themes";
 import { createClient } from "@/features/auth/lib/supabase-browser";
 import { resetLocalSyncState } from "@/lib/sync/db";
+import {
+  getPushStatus,
+  requestPushSubscription,
+  unsubscribePush,
+} from "@/features/notifications/lib/push-client";
 import { cn } from "@/lib/utils";
 import {
   buildDiceBearAvatarUrl,
@@ -35,8 +42,8 @@ interface PartnerSettingsViewProps {
 
 const IDENTITY_COLORS = ["#432E22", "#9C6B4E", "#786559", "#B4835E", "#5A3D2B", "#6B4E3D"];
 const COMMON_TIMEZONES = [
-  "Asia/Kathmandu",
   "Asia/Kolkata",
+  "Asia/Kathmandu",
   "Asia/Singapore",
   "Asia/Tokyo",
   "Europe/London",
@@ -85,11 +92,9 @@ export function PartnerSettingsView({
   const [bio, setBio] = useState(activeProfile.bio ?? "");
   const [avatarUrl, setAvatarUrl] = useState(activeProfile.avatarUrl);
   const [identityColor, setIdentityColor] = useState(activeProfile.identityColor || "#F06A4E");
-  const [timezone, setTimezone] = useState(activeProfile.timezone || "UTC");
+  const [timezone, setTimezone] = useState(activeProfile.timezone || "Asia/Kolkata");
   const [themeMode, setThemeMode] = useState(activeProfile.themeMode || "light");
 
-  const [dailyTodoGoal, setDailyTodoGoal] = useState(String(activeProfile.dailyTodoGoal));
-  const [dailyHabitGoal, setDailyHabitGoal] = useState(String(activeProfile.dailyHabitGoal));
   const [dailyFocusGoalMin, setDailyFocusGoalMin] = useState(String(activeProfile.dailyFocusGoalMin));
 
   const [pomodoroWorkMin, setPomodoroWorkMin] = useState(String(activeProfile.pomodoroWorkMin));
@@ -113,6 +118,61 @@ export function PartnerSettingsView({
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [avatarStyle, setAvatarStyle] = useState<string>("open-peeps");
   const [avatarBatch, setAvatarBatch] = useState<number>(0);
+
+  const [pushSupported, setPushSupported] = useState(true);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushPermission, setPushPermission] =
+    useState<NotificationPermission>("default");
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getPushStatus()
+      .then((status) => {
+        if (!active) return;
+        setPushSupported(status.supported);
+        setPushSubscribed(status.subscribed);
+        setPushPermission(status.permission);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleTogglePush() {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushMessage(null);
+    try {
+      if (pushSubscribed) {
+        const res = await unsubscribePush();
+        if (res.success) {
+          setPushSubscribed(false);
+          setPushMessage("Push notifications turned off.");
+        }
+      } else {
+        const res = await requestPushSubscription();
+        const latest = await getPushStatus().catch(() => null);
+        if (latest) {
+          setPushSubscribed(latest.subscribed);
+          setPushPermission(latest.permission);
+        }
+        if (res.success) {
+          setPushSubscribed(true);
+          setPushMessage("Push notifications enabled!");
+        } else {
+          setPushMessage(
+            res.error ||
+              "Permission not granted. Check browser notification settings."
+          );
+        }
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  }
 
   const presetSeeds = DEFAULT_AVATAR_SEEDS.map((s) =>
     avatarBatch === 0 ? s : `${s}-${avatarBatch}`
@@ -217,8 +277,6 @@ export function PartnerSettingsView({
         identityColor,
         timezone,
         themeMode,
-        dailyTodoGoal: Math.max(1, parseInt(dailyTodoGoal, 10) || 5),
-        dailyHabitGoal: Math.max(1, parseInt(dailyHabitGoal, 10) || 3),
         dailyFocusGoalMin: Math.max(10, parseInt(dailyFocusGoalMin, 10) || 120),
         pomodoroWorkMin: Math.max(5, parseInt(pomodoroWorkMin, 10) || 25),
         shortBreakMin: Math.max(1, parseInt(shortBreakMin, 10) || 5),
@@ -533,48 +591,25 @@ export function PartnerSettingsView({
 
       {/* Personal Goals & Pomodoro Defaults */}
       <section className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 sm:p-5 space-y-3.5">
-        <h3 className="text-base font-bold partner-serif">Daily Goals &amp; Pomodoro Defaults</h3>
+        <div>
+          <h3 className="text-base font-bold partner-serif">Daily Goals &amp; Pomodoro Defaults</h3>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            To-Do and Habit daily targets adjust automatically from your tasks and scheduled habits for today.
+          </p>
+        </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          <div>
-            <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
-              To-Dos / day
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              value={dailyTodoGoal}
-              onChange={(e) => setDailyTodoGoal(e.target.value)}
-              className="w-full rounded-xl bg-background/70 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-foreground/20"
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
-              Habits / day
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={30}
-              value={dailyHabitGoal}
-              onChange={(e) => setDailyHabitGoal(e.target.value)}
-              className="w-full rounded-xl bg-background/70 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-foreground/20"
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
-              Focus (min)
-            </label>
-            <input
-              type="number"
-              min={10}
-              max={720}
-              value={dailyFocusGoalMin}
-              onChange={(e) => setDailyFocusGoalMin(e.target.value)}
-              className="w-full rounded-xl bg-background/70 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-foreground/20"
-            />
-          </div>
+        <div>
+          <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
+            Daily Focus Goal (min)
+          </label>
+          <input
+            type="number"
+            min={10}
+            max={720}
+            value={dailyFocusGoalMin}
+            onChange={(e) => setDailyFocusGoalMin(e.target.value)}
+            className="w-full rounded-xl bg-background/70 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-foreground/20"
+          />
         </div>
 
         <div className="grid grid-cols-3 gap-2">
@@ -713,6 +748,59 @@ export function PartnerSettingsView({
           <span>{saving ? "Saving..." : "Save All Settings"}</span>
         )}
       </button>
+
+      {/* Push Notifications Card */}
+      <section className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="h-9 w-9 rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] flex items-center justify-center shrink-0">
+              {pushSubscribed ? (
+                <Bell className="h-4 w-4 text-[#8C5E3C]" />
+              ) : (
+                <BellOff className="h-4 w-4 text-muted-foreground" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-base font-bold partner-serif">
+                Push Notifications
+              </h3>
+              <p className="text-[11px] text-muted-foreground">
+                Live partner Pomodoro alerts and scheduled habit reminders
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={!pushSupported || pushBusy}
+            onClick={() => void handleTogglePush()}
+            className={cn(
+              "shrink-0 rounded-full px-3.5 py-2 text-xs font-bold transition-all touch-manipulation disabled:opacity-50",
+              pushSubscribed
+                ? "bg-[#FAF8F4] dark:bg-[#2F251F] text-foreground"
+                : "espresso-pill"
+            )}
+          >
+            {pushBusy
+              ? "Updating..."
+              : pushSubscribed
+                ? "Turn Off"
+                : "Turn On"}
+          </button>
+        </div>
+
+        {!pushSupported ? (
+          <p className="text-[11px] text-muted-foreground">
+            Push notifications aren&apos;t supported in this browser.
+          </p>
+        ) : pushPermission === "denied" && !pushSubscribed ? (
+          <p className="text-[11px] text-destructive font-medium">
+            Notifications are blocked in your browser settings. Allow notifications for this site to receive live partner alerts.
+          </p>
+        ) : pushMessage ? (
+          <p className="text-[11px] font-medium text-foreground">{pushMessage}</p>
+        ) : null}
+      </section>
 
       {/* Pairing & Device Controls */}
       <section className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 sm:p-5 space-y-4">

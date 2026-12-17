@@ -134,8 +134,9 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
           .bulkGet(initialBundle.tasks.map((t) => t.id))
           .catch(() => []);
         const tasksToPut = initialBundle.tasks
-          .filter((_, idx) => !existingTasks[idx]?.dirty)
-          .map((t) => ({
+          .map((t, idx) => ({ t, prev: existingTasks[idx] }))
+          .filter(({ prev }) => !prev?.dirty)
+          .map(({ t, prev }) => ({
             id: t.id,
             userId: t.userId,
             profileId: t.profileId,
@@ -147,19 +148,19 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
             dueDate: t.dueDate,
             priority: t.priority,
             status: t.status,
-            courseId: null,
-            projectId: null,
-            domainId: null,
-            starred: false,
+            courseId: prev?.courseId ?? null,
+            projectId: prev?.projectId ?? null,
+            domainId: prev?.domainId ?? null,
+            starred: prev?.starred ?? false,
             completedAt: t.completedAt,
             estimatedDuration: t.estimatedDuration,
-            sortPriority: null,
+            sortPriority: prev?.sortPriority ?? null,
             createdAt: t.createdAt,
             updatedAt: t.updatedAt,
-            courseName: null,
-            courseColor: null,
-            projectName: null,
-            projectColor: null,
+            courseName: prev?.courseName ?? null,
+            courseColor: prev?.courseColor ?? null,
+            projectName: prev?.projectName ?? null,
+            projectColor: prev?.projectColor ?? null,
             dirty: 0 as const,
             _deleted: 0 as const,
           }));
@@ -203,37 +204,43 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
         }
 
         if (initialBundle.focusSessions.length > 0) {
+          const existingSessions = await db.focusSessions
+            .bulkGet(initialBundle.focusSessions.map((fs) => fs.id))
+            .catch(() => []);
           await db.focusSessions.bulkPut(
-            initialBundle.focusSessions.map((fs) => ({
-              id: fs.id,
-              userId: fs.userId,
-              profileId: fs.profileId,
-              shareWithPartner: fs.shareWithPartner,
-              mode: fs.mode,
-              targetType: fs.targetType,
-              status: fs.status,
-              title: fs.title,
-              notes: embedRoutineIdInNotes(fs.notes, fs.routineId),
-              focusRating: fs.focusRating,
-              courseId: null,
-              courseName: null,
-              taskId: fs.taskId,
-              assessmentId: null,
-              projectId: null,
-              dsaTopicId: null,
-              dsaProblemId: null,
-              plannedMinutes: fs.plannedMinutes,
-              pomodoroWorkMin: fs.pomodoroWorkMin,
-              pomodoroBreakMin: fs.pomodoroBreakMin,
-              completedCycles: fs.completedCycles,
-              startedAt: fs.startedAt,
-              pausedAt: fs.pausedAt,
-              pausedSeconds: fs.pausedSeconds,
-              endedAt: fs.endedAt,
-              durationSeconds: fs.durationSeconds,
-              localDate: fs.localDate,
-              updatedAt: fs.updatedAt,
-            }))
+            initialBundle.focusSessions.map((fs, idx) => {
+              const prev = existingSessions[idx];
+              return {
+                id: fs.id,
+                userId: fs.userId,
+                profileId: fs.profileId,
+                shareWithPartner: fs.shareWithPartner,
+                mode: fs.mode,
+                targetType: fs.targetType,
+                status: fs.status,
+                title: fs.title,
+                notes: embedRoutineIdInNotes(fs.notes, fs.routineId),
+                focusRating: fs.focusRating,
+                courseId: prev?.courseId ?? null,
+                courseName: prev?.courseName ?? null,
+                taskId: fs.taskId,
+                assessmentId: prev?.assessmentId ?? null,
+                projectId: prev?.projectId ?? null,
+                dsaTopicId: prev?.dsaTopicId ?? null,
+                dsaProblemId: prev?.dsaProblemId ?? null,
+                plannedMinutes: fs.plannedMinutes,
+                pomodoroWorkMin: fs.pomodoroWorkMin,
+                pomodoroBreakMin: fs.pomodoroBreakMin,
+                completedCycles: fs.completedCycles,
+                startedAt: fs.startedAt,
+                pausedAt: fs.pausedAt,
+                pausedSeconds: fs.pausedSeconds,
+                endedAt: fs.endedAt,
+                durationSeconds: fs.durationSeconds,
+                localDate: fs.localDate,
+                updatedAt: fs.updatedAt,
+              };
+            })
           );
         }
 

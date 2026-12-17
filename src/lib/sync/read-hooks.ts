@@ -25,6 +25,7 @@ import {
   type SyncTripSegment,
   type SyncUserPrefs,
 } from "./db";
+import { getPersonalOwnershipScope, isOwnedByCurrentUser } from "./hooks";
 import { DEFAULT_ATTENDANCE_MARKS_CONFIG } from "@/lib/constants";
 import { getTodayInTimezone } from "@/lib/timezone";
 import {
@@ -274,7 +275,7 @@ export function useSemesterDetailLocal(semesterId: string) {
     const semester = await db.semesters.get(semesterId);
     if (!semester) return null;
 
-    const [courses, assessments, attendance, gradingConfigs, attConfigs, tasks, notes, calendarEntries] =
+    const [courses, assessments, attendance, gradingConfigs, attConfigs, tasks, notes, calendarEntries, scope] =
       await Promise.all([
         db.courses.where("semesterId").equals(semesterId).toArray(),
         db.assessments.where("_deleted").equals(0).toArray(),
@@ -284,8 +285,10 @@ export function useSemesterDetailLocal(semesterId: string) {
         db.tasks.where("_deleted").equals(0).toArray(),
         db.notes.where("_deleted").equals(0).toArray(),
         db.academicCalendarEntries.where("semesterId").equals(semesterId).sortBy("startDate"),
+        getPersonalOwnershipScope(),
       ]);
 
+    const activeTasks = tasks.filter((t) => isOwnedByCurrentUser(t, scope));
     const activeCourses = courses
       .filter((c) => c._deleted === 0)
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -305,7 +308,7 @@ export function useSemesterDetailLocal(semesterId: string) {
         ...course,
         attendancePercent: res.attendancePercent,
         gradePoint: res.gradePoint,
-        taskCount: tasks.filter((t) => t.courseId === course.id).length,
+        taskCount: activeTasks.filter((t) => t.courseId === course.id).length,
         noteCount: notes.filter((n) => n.courseId === course.id).length,
       };
     });
@@ -521,7 +524,7 @@ export function useDsaDueSummaryLocal(): DsaDueSummary | null {
 export function useFocusPageLocal(): { data: FocusPageData | null; isLoaded: boolean } {
   const raw = useLiveQuery(async () => {
     if (!("focusSessions" in db)) return null;
-    const [sessions, settingsRows, courses, assessments, tasks, projects, dsaTopics, dsaProblems, prefs] =
+    const [sessions, settingsRows, courses, assessments, tasks, projects, dsaTopics, dsaProblems, prefs, scope] =
       await Promise.all([
         db.focusSessions.toArray(),
         db.focusSettings.toArray(),
@@ -532,14 +535,18 @@ export function useFocusPageLocal(): { data: FocusPageData | null; isLoaded: boo
         db.dsaTopics.toArray(),
         db.dsaProblems.toArray(),
         db.userPrefs.toArray(),
+        getPersonalOwnershipScope(),
       ]);
 
+    const ownSessions = sessions.filter((s) => isOwnedByCurrentUser(s, scope));
+    const ownTasks = tasks.filter((t) => isOwnedByCurrentUser(t, scope));
+
     return {
-      sessions,
+      sessions: ownSessions,
       settingsRow: settingsRows[0] ?? null,
       courses,
       assessments,
-      tasks,
+      tasks: ownTasks,
       projects,
       dsaTopics,
       dsaProblems,
@@ -806,6 +813,7 @@ export function useCourseDetailLocal(courseId: string) {
       gradingConfigs,
       attConfigs,
       academicEntries,
+      scope,
     ] = await Promise.all([
       db.semesters.get(course.semesterId),
       db.classSchedules.where("courseId").equals(courseId).toArray(),
@@ -816,6 +824,7 @@ export function useCourseDetailLocal(courseId: string) {
       db.gradingConfigs.toArray(),
       db.attendanceMarksConfigs.toArray(),
       db.academicCalendarEntries.where("semesterId").equals(course.semesterId).toArray(),
+      getPersonalOwnershipScope(),
     ]);
 
     if (!semester) return null;
@@ -825,7 +834,7 @@ export function useCourseDetailLocal(courseId: string) {
       (r: SyncAttendanceRecord) => r._deleted === 0
     );
     const activeAssessments = assessments.filter((a: SyncAssessment) => a._deleted === 0);
-    const activeTasks = tasks.filter((t) => t._deleted === 0);
+    const activeTasks = tasks.filter((t) => t._deleted === 0 && isOwnedByCurrentUser(t, scope));
     const activeNotes = notes.filter((n) => n._deleted === 0);
 
     const courseGrading = gradingConfigs

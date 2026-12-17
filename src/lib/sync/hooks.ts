@@ -4,6 +4,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import {
   db,
   enqueueOutboxMutation,
+  SYNC_STORAGE_KEYS,
   type SyncTask,
   type SyncCourse,
   type SyncNote,
@@ -15,16 +16,49 @@ import { useCallback } from "react";
 
 // ─── Read hooks (live queries from Dexie) ──────────────────
 
-async function getPartnerProfileId(): Promise<string | null> {
-  if (!("personProfiles" in db) || typeof db.personProfiles?.toArray !== "function") {
-    return null;
-  }
+export interface PersonalOwnershipScope {
+  activeUserId: string | null;
+  excludedProfileIds: Set<string>;
+}
+
+export function getActiveUserIdFromStorage(): string | null {
+  if (typeof window === "undefined") return null;
   try {
-    const profiles = await db.personProfiles.toArray();
-    return profiles.find((p) => p.slot === "partner")?.id ?? null;
+    return window.localStorage.getItem(SYNC_STORAGE_KEYS.ACTIVE_USER_ID);
   } catch {
     return null;
   }
+}
+
+export function isOwnedByCurrentUser(
+  record: { userId?: string | null; profileId?: string | null },
+  scope: PersonalOwnershipScope
+): boolean {
+  if (record.profileId && scope.excludedProfileIds.has(record.profileId)) {
+    return false;
+  }
+  if (scope.activeUserId && record.userId && record.userId !== scope.activeUserId) {
+    return false;
+  }
+  return true;
+}
+
+export async function getPersonalOwnershipScope(): Promise<PersonalOwnershipScope> {
+  const activeUserId = getActiveUserIdFromStorage();
+  const excludedProfileIds = new Set<string>();
+  if ("personProfiles" in db && typeof db.personProfiles?.toArray === "function") {
+    try {
+      const profiles = await db.personProfiles.toArray();
+      for (const p of profiles) {
+        if (p.slot === "partner") {
+          excludedProfileIds.add(p.id);
+        }
+      }
+    } catch {
+      // Ignore partial Dexie mocks in unit tests
+    }
+  }
+  return { activeUserId, excludedProfileIds };
 }
 
 export function useTasks(filters?: {
@@ -34,7 +68,7 @@ export function useTasks(filters?: {
   starred?: boolean;
 }): SyncTask[] {
   const tasks = useLiveQuery(async () => {
-    const partnerProfileId = await getPartnerProfileId();
+    const scope = await getPersonalOwnershipScope();
     let collection = db.tasks.where("_deleted").equals(0);
 
     if (filters?.status && filters.status !== "all") {
@@ -43,7 +77,7 @@ export function useTasks(filters?: {
       const all = await collection.toArray();
       return all
         .filter((t) => t._deleted === 0)
-        .filter((t) => !partnerProfileId || t.profileId !== partnerProfileId)
+        .filter((t) => isOwnedByCurrentUser(t, scope))
         .filter((t) => !filters?.courseId || t.courseId === filters.courseId)
         .filter((t) => !filters?.projectId || t.projectId === filters.projectId)
         .filter((t) => filters?.starred === undefined || t.starred === filters.starred)
@@ -52,7 +86,7 @@ export function useTasks(filters?: {
 
     const all = await collection.toArray();
     return all
-      .filter((t) => !partnerProfileId || t.profileId !== partnerProfileId)
+      .filter((t) => isOwnedByCurrentUser(t, scope))
       .filter((t) => !filters?.courseId || t.courseId === filters.courseId)
       .filter((t) => !filters?.projectId || t.projectId === filters.projectId)
       .filter((t) => filters?.status === "all" || !filters?.status || t.status === filters.status)
@@ -65,36 +99,39 @@ export function useTasks(filters?: {
 
 export function useTaskById(id: string): SyncTask | undefined {
   return useLiveQuery(async () => {
-    const task = await db.tasks.get(id);
-    if (!task || task._deleted) return undefined;
+    const [task, scope] = await Promise.all([
+      db.tasks.get(id),
+      getPersonalOwnershipScope(),
+    ]);
+    if (!task || task._deleted || !isOwnedByCurrentUser(task, scope)) return undefined;
     return task;
   }, [id]);
 }
 
 export function useOpenTasks(): SyncTask[] {
   return useLiveQuery(async () => {
-    const [tasks, partnerProfileId] = await Promise.all([
+    const [tasks, scope] = await Promise.all([
       db.tasks.where("status").equals("open").toArray(),
-      getPartnerProfileId(),
+      getPersonalOwnershipScope(),
     ]);
     return tasks
-      .filter((t) => t._deleted === 0 && (!partnerProfileId || t.profileId !== partnerProfileId))
+      .filter((t) => t._deleted === 0 && isOwnedByCurrentUser(t, scope))
       .sort(taskSort);
   }) ?? [];
 }
 
 export function useStarredTasks(): SyncTask[] {
   return useLiveQuery(async () => {
-    const [tasks, partnerProfileId] = await Promise.all([
+    const [tasks, scope] = await Promise.all([
       db.tasks.where("starred").equals(1).toArray(),
-      getPartnerProfileId(),
+      getPersonalOwnershipScope(),
     ]);
     return tasks
       .filter(
         (t) =>
           t._deleted === 0 &&
           t.status === "open" &&
-          (!partnerProfileId || t.profileId !== partnerProfileId)
+          isOwnedByCurrentUser(t, scope)
       )
       .sort(taskSort)
       .slice(0, 3);
@@ -160,11 +197,11 @@ export function useNoteById(id: string): SyncNote | undefined {
 
 export function useRoutines(): SyncRoutine[] {
   return useLiveQuery(async () => {
-    const [routines, partnerProfileId] = await Promise.all([
+    const [routines, scope] = await Promise.all([
       db.routines.where("_deleted").equals(0).toArray(),
-      getPartnerProfileId(),
+      getPersonalOwnershipScope(),
     ]);
-    return routines.filter((r) => !partnerProfileId || r.profileId !== partnerProfileId);
+    return routines.filter((r) => isOwnedByCurrentUser(r, scope));
   }) ?? [];
 }
 

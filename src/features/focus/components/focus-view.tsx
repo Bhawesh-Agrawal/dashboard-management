@@ -851,6 +851,8 @@ export function FocusView({ data }: { data: FocusPageData }) {
           analytics30d={data.analytics30d}
           analytics90d={data.analytics90d}
           dailyGoalMinutes={settings.dailyGoalMinutes}
+          sessions={data.weeklySessions}
+          todayStr={data.todayStr}
         />
       )}
 

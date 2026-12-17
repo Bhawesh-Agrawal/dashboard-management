@@ -17,6 +17,8 @@ import { DsaTodayCard } from "@/features/dsa/components/dsa-today-card";
 import type { DsaDueSummary } from "@/features/dsa/lib/summary";
 import { FocusTodayCard } from "@/features/focus/components/focus-today-card";
 import type { FocusTodaySummary } from "@/features/focus/lib/analytics-pure";
+import { WeeklyFocusHoursCard } from "@/features/focus/components/weekly-focus-hours-card";
+import type { WeeklyFocusSessionInput } from "@/features/focus/lib/weekly-hours";
 import {
   WeatherTodayCard,
   type TodayWeatherSummary,
@@ -50,6 +52,8 @@ export function TodayDashboard({
   userId,
   dsaSummary,
   focusSummary,
+  weeklyFocusSessions,
+  focusTodayStr,
   weatherSummary = null,
   weatherSlot,
   briefSummary = null,
@@ -62,6 +66,8 @@ export function TodayDashboard({
   userId: string;
   dsaSummary?: DsaDueSummary | null;
   focusSummary?: FocusTodaySummary | null;
+  weeklyFocusSessions?: WeeklyFocusSessionInput[];
+  focusTodayStr?: string;
   weatherSummary?: TodayWeatherSummary | null;
   weatherSlot?: ReactNode;
   briefSummary?: BriefTodaySummary | null;
@@ -70,6 +76,7 @@ export function TodayDashboard({
 }) {
   const [layout, setLayout] = useState(() => resolveLayout(widgetOrder));
   const today = new Date();
+  const fallbackTodayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 
   // Listen for layout changes from drag-and-drop
   useEffect(() => {
@@ -144,6 +151,14 @@ export function TodayDashboard({
         return <DsaTodayCard summary={dsaSummary} />;
       case "FocusToday":
         return <FocusTodayCard summary={focusSummary} />;
+      case "WeeklyFocusHours":
+        return (
+          <WeeklyFocusHoursCard
+            sessions={weeklyFocusSessions ?? []}
+            todayStr={focusTodayStr ?? fallbackTodayStr}
+            title="Weekly Focus Hours"
+          />
+        );
       default:
         return null;
     }

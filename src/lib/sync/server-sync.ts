@@ -830,7 +830,12 @@ export async function handleSyncUpsert(
         starred: taskData.starred as boolean | undefined,
         estimatedDuration: taskData.estimatedDuration as number | undefined,
         sortPriority: taskData.sortPriority as number | undefined,
-        shareWithPartner: taskData.shareWithPartner as boolean | undefined,
+        ...(taskData.shareWithPartner !== undefined
+          ? {
+              shareWithPartner: taskData.shareWithPartner as boolean,
+              profileId: (taskData.profileId as string | undefined) ?? activeProfileId,
+            }
+          : {}),
         ...completedAtUpdate,
       };
 

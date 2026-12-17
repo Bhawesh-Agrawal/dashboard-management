@@ -2,14 +2,18 @@
 
 import { useState } from "react";
 import type { FocusAnalyticsReport } from "../lib/analytics-pure";
+import type { WeeklyFocusSessionInput } from "../lib/weekly-hours";
 import { formatMinutesHuman } from "../lib/timer-math";
 import { EmptyState } from "@/components/shared/empty-state";
+import { WeeklyFocusHoursCard } from "./weekly-focus-hours-card";
 
 interface FocusAnalyticsProps {
   analytics7d: FocusAnalyticsReport;
   analytics30d: FocusAnalyticsReport;
   analytics90d: FocusAnalyticsReport;
   dailyGoalMinutes: number;
+  sessions?: WeeklyFocusSessionInput[];
+  todayStr?: string;
 }
 
 type RangeKey = "7d" | "30d" | "90d";
@@ -19,8 +23,21 @@ export function FocusAnalytics({
   analytics30d,
   analytics90d,
   dailyGoalMinutes,
+  sessions,
+  todayStr,
 }: FocusAnalyticsProps) {
   const [range, setRange] = useState<RangeKey>("7d");
+  const resolvedTodayStr =
+    todayStr ??
+    analytics7d.dailySeries[analytics7d.dailySeries.length - 1]?.date ??
+    new Date().toISOString().split("T")[0];
+  const weeklySessions: WeeklyFocusSessionInput[] =
+    sessions ??
+    analytics90d.dailySeries.map((d) => ({
+      localDate: d.date,
+      durationSeconds: d.minutes * 60,
+      status: "completed",
+    }));
 
   const report =
     range === "7d" ? analytics7d : range === "30d" ? analytics30d : analytics90d;
@@ -54,6 +71,13 @@ export function FocusAnalytics({
           ))}
         </div>
       </div>
+
+      {/* Weekly Focus Hours Balance Widget (Mon-Sun + Total + Daily Avg) */}
+      <WeeklyFocusHoursCard
+        sessions={weeklySessions}
+        todayStr={resolvedTodayStr}
+        title="Weekly Focus Hours"
+      />
 
       {/* KPI cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

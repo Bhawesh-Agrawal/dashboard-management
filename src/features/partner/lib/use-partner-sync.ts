@@ -317,6 +317,8 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     activeProfile.slot === "primary" ? activeProfile.id : otherProfile.id;
   const partnerProfileId =
     activeProfile.slot === "partner" ? activeProfile.id : otherProfile.id;
+  const partnerSlot: "primary" | "partner" =
+    activeProfile.slot === "primary" ? "partner" : "primary";
 
   const isTwoAccount = initialBundle.partnerConnected;
 
@@ -418,7 +420,11 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
         if (t.userId && !allowedUserIds.has(t.userId)) return false;
         const tSlot = resolveOwnerSlot(t.profileId, t.userId);
         if (tSlot === activeProfile.slot) return true;
-        return initialBundle.partnerConnected && Boolean(t.shareWithPartner) && otherProfile.shareTodos;
+        return (
+          initialBundle.partnerConnected &&
+          (Boolean(t.shareWithPartner) || !t.profileId) &&
+          otherProfile.shareTodos
+        );
       })
       .map((t) => ({
         id: t.id,
@@ -559,7 +565,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
             ...data.partnerLiveSession,
             userId: partnerUid,
             profileId: otherProfile.id,
-            ownerSlot: otherProfile.slot,
+            ownerSlot: partnerSlot,
             targetType: data.partnerLiveSession.taskId ? "task" : "general",
             notes: null,
             focusRating: null,
@@ -675,18 +681,18 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     initialBundle.partnerUserId,
     initialBundle.currentUserId,
     otherProfile.id,
-    otherProfile.slot,
+    partnerSlot,
   ]);
 
   const livePartnerSession = useMemo(() => {
     const fromDexie =
       focusSessions.find(
         (fs) =>
-          fs.ownerSlot === otherProfile.slot &&
+          fs.ownerSlot === partnerSlot &&
           (fs.status === "active" || fs.status === "paused")
       ) ?? null;
     return fromDexie ?? polledLiveSession;
-  }, [focusSessions, otherProfile.slot, polledLiveSession]);
+  }, [focusSessions, partnerSlot, polledLiveSession]);
 
   // ─── Offline-First Mutations ─────────────────────────────────
 
@@ -785,8 +791,14 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
   const updatePartnerTask = useCallback(
     async (taskId: string, patch: Partial<CreatePartnerTaskInput>): Promise<void> => {
       const now = new Date().toISOString();
+      const existing = await db.tasks.get(taskId);
+      const profileIdPatch =
+        patch.shareWithPartner !== undefined && !existing?.profileId
+          ? { profileId: activeProfile.id }
+          : {};
       await db.tasks.update(taskId, {
         ...patch,
+        ...profileIdPatch,
         updatedAt: now,
         dirty: 1,
       });
@@ -794,12 +806,12 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
         table: "tasks",
         op: "upsert",
         recordId: taskId,
-        payload: patch as Record<string, unknown>,
+        payload: { ...patch, ...profileIdPatch } as Record<string, unknown>,
       });
       void syncManager.refreshDirtyCount();
       syncManager.scheduleOutboxFlush();
     },
-    []
+    [activeProfile.id]
   );
 
   const deletePartnerTask = useCallback(async (taskId: string): Promise<void> => {

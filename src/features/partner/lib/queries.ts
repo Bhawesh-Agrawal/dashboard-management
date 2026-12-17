@@ -97,7 +97,12 @@ export async function getPartnerBundle(actor: ActiveActor): Promise<PartnerBundl
         OR: [
           ownerFilter,
           ...(otherProfile!.shareTodos
-            ? [{ userId: partnerUserId!, shareWithPartner: true }]
+            ? [
+                {
+                  userId: partnerUserId!,
+                  OR: [{ shareWithPartner: true }, { profileId: null }],
+                },
+              ]
             : []),
         ],
       }
@@ -301,7 +306,11 @@ export async function getPartnerBundle(actor: ActiveActor): Promise<PartnerBundl
     .filter((t) => {
       const tSlot = resolveOwnerSlot(t.userId);
       if (tSlot === "primary") return true;
-      return hasPartner && t.shareWithPartner && otherProfile!.shareTodos;
+      return (
+        hasPartner &&
+        (t.shareWithPartner || t.profileId === null) &&
+        otherProfile!.shareTodos
+      );
     })
     .map((t) => ({
       id: t.id,

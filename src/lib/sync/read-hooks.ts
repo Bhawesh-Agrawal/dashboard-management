@@ -665,6 +665,13 @@ export function useFocusPageLocal(): { data: FocusPageData | null; isLoaded: boo
           rangeDays: 90,
           dailyGoalMinutes: settings.dailyGoalMinutes,
         }),
+        weeklySessions: historySessions
+          .filter((s) => s.status === "completed")
+          .map((s) => ({
+            localDate: s.localDate,
+            durationSeconds: s.durationSeconds,
+            status: s.status,
+          })),
         history: historySessions.slice(0, 60),
         targets: {
           courses: raw.courses

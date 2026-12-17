@@ -282,8 +282,8 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
         pomodoroWorkMin: input.mode === "pomodoro" ? cfg.pomodoroWorkMin : null,
         pomodoroBreakMin: input.mode === "pomodoro" ? cfg.shortBreakMin : null,
         clientRequestId,
-        replaceActive: input.replaceActive,
-        replaceMode: input.replaceMode,
+        replaceActive: input.replaceActive ?? true,
+        replaceMode: input.replaceMode ?? "cancel",
       }).then((res) => {
         if (res.ok) {
           setAndPersist((curr) =>

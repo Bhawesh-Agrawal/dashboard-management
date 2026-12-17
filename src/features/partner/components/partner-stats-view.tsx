@@ -29,6 +29,7 @@ import type {
 } from "../types";
 import { PartnerAvatar } from "./partner-avatar";
 import { SketchCharacter, resolveSketchKey } from "./sketch-illustrations";
+import { WeeklyFocusHoursCard } from "@/features/focus/components/weekly-focus-hours-card";
 
 interface PartnerStatsViewProps {
   activeProfile: PartnerProfileSummary;
@@ -216,10 +217,13 @@ export function PartnerStatsView({
   const [heatmapMode, setHeatmapMode] = useState<"split" | "duo">("split");
   const [heatmapCategory, setHeatmapCategory] = useState<HeatmapCategoryFilter>("all");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [weeklyFocusScope, setWeeklyFocusScope] = useState<"mine" | "partner" | "both">("mine");
   const [cheered, setCheered] = useState(false);
 
   const myTodayStr = getTodayInTimezone(activeProfile.timezone);
   const partnerTodayStr = getTodayInTimezone(otherProfile.timezone);
+  const partnerSlot: "primary" | "partner" =
+    activeProfile.slot === "primary" ? "partner" : "primary";
 
   const completionsByRoutine = useMemo(
     () => buildCompletionsLookup(routineCompletions),
@@ -231,24 +235,24 @@ export function PartnerStatsView({
     [tasks, activeProfile.slot]
   );
   const partnerTasks = useMemo(
-    () => tasks.filter((t) => t.ownerSlot === otherProfile.slot),
-    [tasks, otherProfile.slot]
+    () => tasks.filter((t) => t.ownerSlot === partnerSlot),
+    [tasks, partnerSlot]
   );
   const myRoutines = useMemo(
     () => routines.filter((r) => r.ownerSlot === activeProfile.slot),
     [routines, activeProfile.slot]
   );
   const partnerRoutines = useMemo(
-    () => routines.filter((r) => r.ownerSlot === otherProfile.slot),
-    [routines, otherProfile.slot]
+    () => routines.filter((r) => r.ownerSlot === partnerSlot),
+    [routines, partnerSlot]
   );
   const myFocus = useMemo(
     () => focusSessions.filter((f) => f.ownerSlot === activeProfile.slot),
     [focusSessions, activeProfile.slot]
   );
   const partnerFocus = useMemo(
-    () => focusSessions.filter((f) => f.ownerSlot === otherProfile.slot),
-    [focusSessions, otherProfile.slot]
+    () => focusSessions.filter((f) => f.ownerSlot === partnerSlot),
+    [focusSessions, partnerSlot]
   );
 
   const myToday = useMemo(
@@ -490,6 +494,59 @@ export function PartnerStatsView({
           </p>
         </div>
       </div>
+
+      {/* Weekly Focus Hours Balance Widget (Mon-Sun + Total + Daily Avg) */}
+      {(() => {
+        const effectiveScope = partnerConnected ? weeklyFocusScope : "mine";
+        const scopedSessions =
+          effectiveScope === "mine"
+            ? myFocus
+            : effectiveScope === "partner"
+              ? partnerFocus
+              : focusSessions;
+        const barColor =
+          effectiveScope === "partner"
+            ? "#B26E4D"
+            : effectiveScope === "both"
+              ? "#6D4B37"
+              : "#9C6B4E";
+        return (
+          <WeeklyFocusHoursCard
+            variant="partner"
+            title="Weekly Focus Hours"
+            sessions={scopedSessions}
+            todayStr={effectiveScope === "partner" ? partnerTodayStr : myTodayStr}
+            barColor={barColor}
+            headerRight={
+              partnerConnected ? (
+                <div className="flex items-center rounded-full bg-[#FAF8F4] dark:bg-[#1B1410] p-0.5 text-[10px] font-bold">
+                  {(
+                    [
+                      { id: "mine" as const, label: activeProfile.displayName.split(" ")[0] },
+                      { id: "partner" as const, label: otherProfile.displayName.split(" ")[0] },
+                      { id: "both" as const, label: "Both" },
+                    ]
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setWeeklyFocusScope(opt.id)}
+                      className={cn(
+                        "rounded-full px-2.5 py-1 transition-colors touch-manipulation",
+                        effectiveScope === opt.id
+                          ? "bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16]"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              ) : undefined
+            }
+          />
+        );
+      })()}
 
       {/* 7-Day Rhythm Capsule Chart Widget (Dual-Tone Espresso vs Caramel) */}
       <section className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 sm:p-5 space-y-3 overflow-hidden">
@@ -940,7 +997,7 @@ export function PartnerStatsView({
                 days={heatmapDays}
                 activityMap={heatmaps.partner.activityMap}
                 palette={
-                  otherProfile.slot === "partner"
+                  partnerSlot === "partner"
                     ? HEATMAP_STEPS_PARTNER
                     : HEATMAP_STEPS_PRIMARY
                 }
@@ -992,7 +1049,7 @@ export function PartnerStatsView({
           (a) => a.ownerSlot === activeProfile.slot && a.attemptDate >= myCutoff
         );
         const partnerDsa = dsaActivity.filter(
-          (a) => a.ownerSlot === otherProfile.slot && a.attemptDate >= partnerCutoff
+          (a) => a.ownerSlot === partnerSlot && a.attemptDate >= partnerCutoff
         );
         const myMins = myDsa.reduce((s, a) => s + a.timeSpentMin, 0);
         const partnerMins = partnerDsa.reduce((s, a) => s + a.timeSpentMin, 0);

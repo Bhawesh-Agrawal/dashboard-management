@@ -15,7 +15,8 @@ export type WidgetId =
   | "ContributionGraph"
   | "ActiveUpcoming"
   | "DsaSummary"
-  | "FocusToday";
+  | "FocusToday"
+  | "WeeklyFocusHours";
 
 export type WidgetColumn = "main" | "sidebar";
 
@@ -32,6 +33,7 @@ export const WIDGET_REGISTRY: Record<
   AttendanceAlerts: { label: "Attendance Alerts", defaultColumn: "sidebar" },
   DsaSummary: { label: "DSA Revisions", defaultColumn: "sidebar" },
   FocusToday: { label: "Focus Timer", defaultColumn: "sidebar" },
+  WeeklyFocusHours: { label: "Weekly Focus Hours", defaultColumn: "main" },
   TomorrowRoutines: { label: "Tomorrow's Routines", defaultColumn: "sidebar" },
   FocusCarousel: { label: "Focus", defaultColumn: "sidebar" },
   SemesterSnapshot: { label: "Semester Snapshot", defaultColumn: "sidebar" },
@@ -41,6 +43,7 @@ export const WIDGET_REGISTRY: Record<
 
 export const DEFAULT_MAIN_ORDER: WidgetId[] = [
   "TopThree",
+  "WeeklyFocusHours",
   "DailyTimeline",
   "UpNext",
   "AllOpenTasks",

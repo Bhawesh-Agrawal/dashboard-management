@@ -445,6 +445,8 @@ export default function TodayPageClient({
         userId="local"
         dsaSummary={dsaSummary ?? serverData?.dsaSummary ?? localDsaDue}
         focusSummary={focusSummary ?? serverData?.focusSummary ?? localFocusState.data?.todaySummary}
+        weeklyFocusSessions={localFocusState.data?.weeklySessions ?? []}
+        focusTodayStr={localFocusState.data?.todayStr}
         weatherSummary={weatherSummary ?? serverData?.weatherSummary}
         weatherSlot={weatherSlot}
         briefSummary={briefSummary ?? serverData?.briefSummary ?? localBriefSummary}

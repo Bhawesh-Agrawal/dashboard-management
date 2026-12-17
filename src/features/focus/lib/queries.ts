@@ -10,6 +10,7 @@ import {
   type FocusSessionRecord,
   type FocusTodaySummary,
 } from "./analytics-pure";
+import type { WeeklyFocusSessionInput } from "./weekly-hours";
 import {
   DEFAULT_FOCUS_SETTINGS,
   type ActiveFocusTimerState,
@@ -49,6 +50,7 @@ export interface FocusPageData {
   analytics7d: FocusAnalyticsReport;
   analytics30d: FocusAnalyticsReport;
   analytics90d: FocusAnalyticsReport;
+  weeklySessions?: WeeklyFocusSessionInput[];
   history: FocusSessionRecord[];
   targets: FocusTargetPickerOptions;
 }
@@ -296,6 +298,13 @@ export async function getFocusPageData(userId: string): Promise<FocusPageData> {
     analytics7d,
     analytics30d,
     analytics90d,
+    weeklySessions: normalized
+      .filter((s) => s.status === "completed")
+      .map((s) => ({
+        localDate: s.localDate,
+        durationSeconds: s.durationSeconds,
+        status: s.status,
+      })),
     history: normalized.slice(0, 100),
     targets: {
       courses,

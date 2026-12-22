@@ -9,11 +9,13 @@ import {
   Copy,
   Globe,
   Link2,
+  Loader2,
   LogOut,
   Shuffle,
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useTheme } from "next-themes";
 import { createClient } from "@/features/auth/lib/supabase-browser";
 import { resetLocalSyncState } from "@/lib/sync/db";
@@ -115,6 +117,9 @@ export function PartnerSettingsView({
   const [joinCodeInput, setJoinCodeInput] = useState("");
   const [partnerActionMsg, setPartnerActionMsg] = useState<string | null>(null);
   const [partnerActionErr, setPartnerActionErr] = useState<string | null>(null);
+  const [partnerBusy, setPartnerBusy] = useState<
+    "create_invite" | "accept_invite" | "disconnect" | "sign_out" | null
+  >(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [avatarStyle, setAvatarStyle] = useState<string>("open-peeps");
   const [avatarBatch, setAvatarBatch] = useState<number>(0);
@@ -169,6 +174,10 @@ export function PartnerSettingsView({
           );
         }
       }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not update push notifications.";
+      setPushMessage(msg);
+      toast.error(msg);
     } finally {
       setPushBusy(false);
     }
@@ -179,10 +188,13 @@ export function PartnerSettingsView({
   );
 
   async function handlePickPresetAvatar(url: string) {
+    if (uploadingAvatar) return;
     setUploadingAvatar(true);
     try {
       await onUpdateProfile({ avatarUrl: url });
       setAvatarUrl(url);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update avatar");
     } finally {
       setUploadingAvatar(false);
     }
@@ -236,11 +248,15 @@ export function PartnerSettingsView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode: "data_url", dataUrl: finalUrl }),
       });
-      if (dataRes.ok) {
-        const body = (await dataRes.json()) as { activeProfile: PartnerProfileSummary };
-        setAvatarUrl(body.activeProfile.avatarUrl);
-        await onUpdateProfile({ avatarUrl: body.activeProfile.avatarUrl });
+      if (!dataRes.ok) {
+        const errData = await dataRes.json().catch(() => ({}));
+        throw new Error(errData.error || "Could not upload avatar");
       }
+      const body = (await dataRes.json()) as { activeProfile: PartnerProfileSummary };
+      setAvatarUrl(body.activeProfile.avatarUrl);
+      await onUpdateProfile({ avatarUrl: body.activeProfile.avatarUrl });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not upload avatar");
     } finally {
       setUploadingAvatar(false);
       e.target.value = "";
@@ -248,6 +264,7 @@ export function PartnerSettingsView({
   }
 
   async function handleClearAvatar() {
+    if (uploadingAvatar) return;
     setUploadingAvatar(true);
     try {
       const res = await fetch("/api/partner/profile/avatar", {
@@ -256,10 +273,14 @@ export function PartnerSettingsView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode: "clear" }),
       });
-      if (res.ok) {
-        setAvatarUrl(null);
-        await onUpdateProfile({ avatarUrl: null });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Could not remove avatar");
       }
+      setAvatarUrl(null);
+      await onUpdateProfile({ avatarUrl: null });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove avatar");
     } finally {
       setUploadingAvatar(false);
     }
@@ -291,63 +312,104 @@ export function PartnerSettingsView({
       setTheme(themeMode);
       setSavedToast(true);
       setTimeout(() => setSavedToast(false), 2500);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save settings — please retry");
     } finally {
       setSaving(false);
     }
   }
 
   async function handleCreateInvite() {
+    if (partnerBusy) return;
+    setPartnerBusy("create_invite");
     setPartnerActionErr(null);
     setPartnerActionMsg(null);
-    const res = await fetch("/api/partner/partnership", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "create_invite" }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setPartnerActionErr(data.error || "Failed to create invite code.");
-      return;
+    try {
+      const res = await fetch("/api/partner/partnership", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create_invite" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPartnerActionErr(data.error || "Failed to create invite code.");
+        return;
+      }
+      setInviteCode(data.inviteCode);
+    } catch (err) {
+      setPartnerActionErr(
+        err instanceof Error ? err.message : "Network error creating invite code."
+      );
+    } finally {
+      setPartnerBusy(null);
     }
-    setInviteCode(data.inviteCode);
   }
 
   async function handleAcceptInvite() {
-    if (!joinCodeInput.trim()) return;
+    if (!joinCodeInput.trim() || partnerBusy) return;
+    setPartnerBusy("accept_invite");
     setPartnerActionErr(null);
     setPartnerActionMsg(null);
-    const res = await fetch("/api/partner/partnership", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "accept_invite", code: joinCodeInput.trim() }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setPartnerActionErr(data.error || "Invalid invite code.");
-      return;
+    try {
+      const res = await fetch("/api/partner/partnership", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "accept_invite", code: joinCodeInput.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPartnerActionErr(data.error || "Invalid invite code.");
+        return;
+      }
+      setPartnerActionMsg("Partner connected! Refreshing...");
+      setTimeout(() => window.location.reload(), 600);
+    } catch (err) {
+      setPartnerActionErr(
+        err instanceof Error ? err.message : "Network error connecting partner."
+      );
+    } finally {
+      setPartnerBusy(null);
     }
-    setPartnerActionMsg("Partner connected! Refreshing...");
-    setTimeout(() => window.location.reload(), 600);
   }
 
   async function handleDisconnectPartner() {
+    if (partnerBusy) return;
+    setPartnerBusy("disconnect");
     setPartnerActionErr(null);
-    const res = await fetch("/api/partner/partnership", {
-      method: "DELETE",
-      credentials: "include",
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/partner/partnership", {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setPartnerActionErr(data.error || "Failed to disconnect partner.");
+        return;
+      }
       window.location.reload();
+    } catch (err) {
+      setPartnerActionErr(
+        err instanceof Error ? err.message : "Network error disconnecting partner."
+      );
+    } finally {
+      setPartnerBusy(null);
     }
   }
 
   async function handleSignOut() {
-    await resetLocalSyncState();
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    window.location.href = "/login";
+    if (partnerBusy) return;
+    setPartnerBusy("sign_out");
+    try {
+      await resetLocalSyncState();
+      const supabase = createClient();
+      await supabase.auth.signOut();
+      window.location.href = "/login";
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not sign out — please retry");
+      setPartnerBusy(null);
+    }
   }
 
   return (
@@ -737,15 +799,20 @@ export function PartnerSettingsView({
       <button
         type="submit"
         disabled={saving}
-        className="w-full inline-flex items-center justify-center gap-2 rounded-full py-3.5 text-sm font-bold espresso-pill transition-transform active:scale-[0.99] touch-manipulation"
+        className="w-full inline-flex items-center justify-center gap-2 rounded-full py-3.5 text-sm font-bold espresso-pill disabled:opacity-75 transition-transform active:scale-[0.99] touch-manipulation"
       >
-        {savedToast ? (
+        {saving ? (
+          <>
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Saving...</span>
+          </>
+        ) : savedToast ? (
           <>
             <Check className="h-4 w-4" />
             <span>Saved!</span>
           </>
         ) : (
-          <span>{saving ? "Saving..." : "Save All Settings"}</span>
+          <span>Save All Settings</span>
         )}
       </button>
 
@@ -775,17 +842,20 @@ export function PartnerSettingsView({
             disabled={!pushSupported || pushBusy}
             onClick={() => void handleTogglePush()}
             className={cn(
-              "shrink-0 rounded-full px-3.5 py-2 text-xs font-bold transition-all touch-manipulation disabled:opacity-50",
+              "shrink-0 inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-all touch-manipulation disabled:opacity-50",
               pushSubscribed
                 ? "bg-[#FAF8F4] dark:bg-[#2F251F] text-foreground"
                 : "espresso-pill"
             )}
           >
-            {pushBusy
-              ? "Updating..."
-              : pushSubscribed
-                ? "Turn Off"
-                : "Turn On"}
+            {pushBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <span>
+              {pushBusy
+                ? "Updating..."
+                : pushSubscribed
+                  ? "Turn Off"
+                  : "Turn On"}
+            </span>
           </button>
         </div>
 
@@ -839,10 +909,12 @@ export function PartnerSettingsView({
               </div>
               <button
                 type="button"
+                disabled={Boolean(partnerBusy)}
                 onClick={() => void handleDisconnectPartner()}
-                className="rounded-full bg-background/70 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                className="inline-flex items-center gap-1.5 rounded-full bg-background/70 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground disabled:opacity-50"
               >
-                Disconnect
+                {partnerBusy === "disconnect" && <Loader2 className="h-3 w-3 animate-spin" />}
+                <span>{partnerBusy === "disconnect" ? "Disconnecting..." : "Disconnect"}</span>
               </button>
             </div>
           </div>
@@ -854,11 +926,20 @@ export function PartnerSettingsView({
               {!inviteCode ? (
                 <button
                   type="button"
+                  disabled={Boolean(partnerBusy)}
                   onClick={() => void handleCreateInvite()}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-full py-2.5 text-xs font-bold espresso-pill"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-full py-2.5 text-xs font-bold espresso-pill disabled:opacity-60"
                 >
-                  <Link2 className="h-3.5 w-3.5" />
-                  <span>Generate Partner Invite Code</span>
+                  {partnerBusy === "create_invite" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Link2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {partnerBusy === "create_invite"
+                      ? "Generating..."
+                      : "Generate Partner Invite Code"}
+                  </span>
                 </button>
               ) : (
                 <div className="space-y-2">
@@ -869,13 +950,17 @@ export function PartnerSettingsView({
                     <button
                       type="button"
                       onClick={async () => {
-                        const joinUrl =
-                          typeof window !== "undefined"
-                            ? `${window.location.origin}/partner/join?code=${encodeURIComponent(inviteCode)}`
-                            : `/partner/join?code=${encodeURIComponent(inviteCode)}`;
-                        await navigator.clipboard.writeText(joinUrl);
-                        setCopiedInvite(true);
-                        setTimeout(() => setCopiedInvite(false), 2000);
+                        try {
+                          const joinUrl =
+                            typeof window !== "undefined"
+                              ? `${window.location.origin}/partner/join?code=${encodeURIComponent(inviteCode)}`
+                              : `/partner/join?code=${encodeURIComponent(inviteCode)}`;
+                          await navigator.clipboard.writeText(joinUrl);
+                          setCopiedInvite(true);
+                          setTimeout(() => setCopiedInvite(false), 2000);
+                        } catch {
+                          toast.error("Could not copy link — copy the code manually");
+                        }
                       }}
                       className="rounded-full bg-foreground text-background px-3 py-1 text-xs font-semibold inline-flex items-center gap-1"
                     >
@@ -903,10 +988,14 @@ export function PartnerSettingsView({
                 />
                 <button
                   type="button"
+                  disabled={!joinCodeInput.trim() || Boolean(partnerBusy)}
                   onClick={() => void handleAcceptInvite()}
-                  className="rounded-xl bg-foreground text-background px-4 py-2 text-xs font-semibold"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-foreground text-background px-4 py-2 text-xs font-semibold disabled:opacity-50"
                 >
-                  Connect
+                  {partnerBusy === "accept_invite" && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  )}
+                  <span>{partnerBusy === "accept_invite" ? "Connecting..." : "Connect"}</span>
                 </button>
               </div>
             </div>
@@ -928,11 +1017,16 @@ export function PartnerSettingsView({
         {/* Account Sign Out */}
         <button
           type="button"
+          disabled={Boolean(partnerBusy)}
           onClick={() => void handleSignOut()}
-          className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-background/70 py-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+          className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-background/70 py-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
         >
-          <LogOut className="h-3.5 w-3.5" />
-          <span>Sign Out</span>
+          {partnerBusy === "sign_out" ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <LogOut className="h-3.5 w-3.5" />
+          )}
+          <span>{partnerBusy === "sign_out" ? "Signing out..." : "Sign Out"}</span>
         </button>
       </section>
     </form>

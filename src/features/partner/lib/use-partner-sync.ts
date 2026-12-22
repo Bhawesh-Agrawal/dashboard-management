@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   SYNC_STORAGE_KEYS,
@@ -82,6 +83,81 @@ export interface CreatePartnerRoutineInput {
   targetValue?: number | null;
   unit?: string | null;
   shareWithPartner?: boolean;
+}
+
+const PENDING_FOCUS_ACTIONS_KEY = "codexdash_pending_partner_focus_v1";
+const FOCUS_FETCH_TIMEOUT_MS = 12_000;
+
+type PendingFocusAction =
+  | { action: "pause" | "resume" | "cancel"; sessionId: string; queuedAt: string }
+  | {
+      action: "complete";
+      sessionId: string;
+      durationSeconds?: number;
+      completedCycles?: number;
+      focusRating?: number | null;
+      notes?: string | null;
+      markTaskDone?: boolean;
+      markRoutineDone?: boolean;
+      queuedAt: string;
+    };
+
+function readPendingFocusActions(): PendingFocusAction[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(PENDING_FOCUS_ACTIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PendingFocusAction[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingFocusActions(items: PendingFocusAction[]) {
+  if (typeof window === "undefined") return;
+  try {
+    if (items.length === 0) {
+      window.localStorage.removeItem(PENDING_FOCUS_ACTIONS_KEY);
+    } else {
+      window.localStorage.setItem(PENDING_FOCUS_ACTIONS_KEY, JSON.stringify(items));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function enqueuePendingFocusAction(entry: PendingFocusAction) {
+  const current = readPendingFocusActions().filter(
+    (item) => !(item.sessionId === entry.sessionId && item.action === entry.action)
+  );
+  // If completing/cancelling, drop any older pause/resume queued for the same session.
+  const filtered =
+    entry.action === "complete" || entry.action === "cancel"
+      ? current.filter((item) => item.sessionId !== entry.sessionId)
+      : current;
+  writePendingFocusActions([...filtered, entry]);
+}
+
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function isOfflineOrNetworkError(err: unknown): boolean {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return true;
+  if (err instanceof DOMException && err.name === "AbortError") return true;
+  if (err instanceof TypeError) return true;
+  return false;
 }
 
 /**
@@ -203,14 +279,18 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
           await db.routineCompletions.bulkPut(initialBundle.routineCompletions);
         }
 
+        // Never overwrite sessions that still have an offline-queued action waiting to sync.
+        const pendingIds = new Set(readPendingFocusActions().map((p) => p.sessionId));
         if (initialBundle.focusSessions.length > 0) {
           const existingSessions = await db.focusSessions
             .bulkGet(initialBundle.focusSessions.map((fs) => fs.id))
             .catch(() => []);
-          await db.focusSessions.bulkPut(
-            initialBundle.focusSessions.map((fs, idx) => {
-              const prev = existingSessions[idx];
-              return {
+          const toPut = initialBundle.focusSessions
+            .map((fs, idx) => ({ fs, prev: existingSessions[idx] }))
+            .filter(({ fs }) => !pendingIds.has(fs.id));
+          if (toPut.length > 0) {
+            await db.focusSessions.bulkPut(
+              toPut.map(({ fs, prev }) => ({
                 id: fs.id,
                 userId: fs.userId,
                 profileId: fs.profileId,
@@ -239,9 +319,9 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
                 durationSeconds: fs.durationSeconds,
                 localDate: fs.localDate,
                 updatedAt: fs.updatedAt,
-              };
-            })
-          );
+              }))
+            );
+          }
         }
 
         // Reconcile any stale active/paused partner rows in Dexie against initial SSR truth
@@ -1044,47 +1124,8 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     []
   );
 
-  const runFocusAction = useCallback(
-    async (
-      body:
-        | {
-            action: "start";
-            mode: "pomodoro" | "stopwatch";
-            taskId?: string | null;
-            routineId?: string | null;
-            title?: string;
-            plannedMinutes?: number | null;
-            pomodoroWorkMin?: number | null;
-            pomodoroBreakMin?: number | null;
-          }
-        | { action: "pause" | "resume" | "cancel"; sessionId: string }
-        | {
-            action: "complete";
-            sessionId: string;
-            durationSeconds?: number;
-            completedCycles?: number;
-            focusRating?: number | null;
-            notes?: string | null;
-            markTaskDone?: boolean;
-            markRoutineDone?: boolean;
-          }
-    ): Promise<PartnerFocusSessionItem> => {
-      const res = await fetch("/api/partner/focus", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || "Focus action failed");
-      }
-      const data = (await res.json()) as {
-        session: PartnerFocusSessionItem;
-        routineCompletion?: PartnerRoutineCompletionItem | null;
-      };
-      const fs = data.session;
-
+  const persistFocusSessionToDexie = useCallback(
+    async (fs: PartnerFocusSessionItem) => {
       await db.focusSessions.put({
         id: fs.id,
         userId: fs.userId,
@@ -1115,23 +1156,265 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
         localDate: fs.localDate,
         updatedAt: fs.updatedAt,
       });
-
-      if (body.action === "complete" && body.markTaskDone && fs.taskId) {
-        const now = new Date().toISOString();
-        await db.tasks
-          .update(fs.taskId, { status: "done", completedAt: now, updatedAt: now, dirty: 0 })
-          .catch(() => {});
-      }
-
-      if (data.routineCompletion) {
-        await db.routineCompletions
-          .put(data.routineCompletion)
-          .catch(() => {});
-      }
-
-      return fs;
     },
     []
+  );
+
+  // Flush any focus actions saved locally while offline (on mount, online regain, and focus)
+  useEffect(() => {
+    let flushing = false;
+    const flushPending = async () => {
+      if (flushing) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      const queue = readPendingFocusActions();
+      if (queue.length === 0) return;
+
+      flushing = true;
+      try {
+        const remaining: PendingFocusAction[] = [];
+        let syncedCount = 0;
+
+        for (const item of queue) {
+          try {
+            const { queuedAt: _queuedAt, ...payload } = item;
+            void _queuedAt;
+            const res = await fetchWithTimeout(
+              "/api/partner/focus",
+              {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+              },
+              FOCUS_FETCH_TIMEOUT_MS
+            );
+            if (res.ok) {
+              const data = (await res.json()) as {
+                session: PartnerFocusSessionItem;
+                routineCompletion?: PartnerRoutineCompletionItem | null;
+              };
+              await persistFocusSessionToDexie(data.session);
+              if (data.routineCompletion) {
+                await db.routineCompletions.put(data.routineCompletion).catch(() => {});
+              }
+              syncedCount += 1;
+            } else if (res.status >= 500 || res.status === 429) {
+              remaining.push(item);
+            }
+            // Drop permanent 4xx errors (e.g. session deleted) so queue never gets wedged.
+          } catch {
+            remaining.push(item);
+          }
+        }
+
+        writePendingFocusActions(remaining);
+        if (syncedCount > 0) {
+          toast.success("Synced offline focus session");
+        }
+      } finally {
+        flushing = false;
+      }
+    };
+
+    void flushPending();
+    window.addEventListener("online", flushPending);
+    window.addEventListener("focus", flushPending);
+    return () => {
+      window.removeEventListener("online", flushPending);
+      window.removeEventListener("focus", flushPending);
+    };
+  }, [persistFocusSessionToDexie]);
+
+  const runFocusAction = useCallback(
+    async (
+      body:
+        | {
+            action: "start";
+            mode: "pomodoro" | "stopwatch";
+            taskId?: string | null;
+            routineId?: string | null;
+            title?: string;
+            plannedMinutes?: number | null;
+            pomodoroWorkMin?: number | null;
+            pomodoroBreakMin?: number | null;
+          }
+        | { action: "pause" | "resume" | "cancel"; sessionId: string }
+        | {
+            action: "complete";
+            sessionId: string;
+            durationSeconds?: number;
+            completedCycles?: number;
+            focusRating?: number | null;
+            notes?: string | null;
+            markTaskDone?: boolean;
+            markRoutineDone?: boolean;
+          }
+    ): Promise<PartnerFocusSessionItem> => {
+      const applyOfflineFallback = async (
+        actionBody: Exclude<typeof body, { action: "start" }>
+      ): Promise<PartnerFocusSessionItem> => {
+        const nowIso = new Date().toISOString();
+        const existing = await db.focusSessions.get(actionBody.sessionId);
+        if (!existing) {
+          throw new Error("Offline — could not locate session to save locally");
+        }
+
+        const nextStatus =
+          actionBody.action === "pause"
+            ? "paused"
+            : actionBody.action === "resume"
+              ? "active"
+              : actionBody.action === "cancel"
+                ? "cancelled"
+                : "completed";
+
+        const extraPausedSec =
+          actionBody.action === "resume" && existing.pausedAt
+            ? Math.max(
+                0,
+                Math.floor((Date.now() - new Date(existing.pausedAt).getTime()) / 1000)
+              )
+            : 0;
+
+        const updatedRow = {
+          ...existing,
+          status: nextStatus,
+          pausedAt:
+            actionBody.action === "pause"
+              ? nowIso
+              : actionBody.action === "resume" ||
+                  actionBody.action === "complete" ||
+                  actionBody.action === "cancel"
+                ? null
+                : existing.pausedAt,
+          pausedSeconds: existing.pausedSeconds + extraPausedSec,
+          endedAt:
+            actionBody.action === "complete" || actionBody.action === "cancel"
+              ? nowIso
+              : existing.endedAt,
+          durationSeconds:
+            actionBody.action === "complete" && typeof actionBody.durationSeconds === "number"
+              ? actionBody.durationSeconds
+              : existing.durationSeconds,
+          completedCycles:
+            actionBody.action === "complete" && typeof actionBody.completedCycles === "number"
+              ? actionBody.completedCycles
+              : existing.completedCycles,
+          focusRating:
+            actionBody.action === "complete" && actionBody.focusRating !== undefined
+              ? actionBody.focusRating
+              : existing.focusRating,
+          notes:
+            actionBody.action === "complete" && actionBody.notes !== undefined
+              ? embedRoutineIdInNotes(
+                  actionBody.notes,
+                  extractRoutineIdFromNotes(existing.notes)
+                )
+              : existing.notes,
+          updatedAt: nowIso,
+        };
+
+        await db.focusSessions.put(updatedRow);
+        enqueuePendingFocusAction({ ...actionBody, queuedAt: nowIso });
+
+        if (actionBody.action === "complete" && actionBody.markTaskDone && existing.taskId) {
+          await db.tasks
+            .update(existing.taskId, { status: "done", completedAt: nowIso, updatedAt: nowIso, dirty: 0 })
+            .catch(() => {});
+        }
+
+        return {
+          id: updatedRow.id,
+          userId: updatedRow.userId,
+          profileId: updatedRow.profileId ?? null,
+          ownerSlot: resolveOwnerSlot(updatedRow.profileId, updatedRow.userId),
+          mode: (updatedRow.mode as "pomodoro" | "stopwatch") ?? "pomodoro",
+          targetType: updatedRow.targetType,
+          status: nextStatus,
+          title: updatedRow.title,
+          notes: stripRoutineMarkerFromNotes(updatedRow.notes),
+          focusRating: updatedRow.focusRating,
+          taskId: updatedRow.taskId,
+          routineId: extractRoutineIdFromNotes(updatedRow.notes),
+          plannedMinutes: updatedRow.plannedMinutes,
+          pomodoroWorkMin: updatedRow.pomodoroWorkMin,
+          pomodoroBreakMin: updatedRow.pomodoroBreakMin,
+          completedCycles: updatedRow.completedCycles,
+          startedAt: updatedRow.startedAt,
+          pausedAt: updatedRow.pausedAt,
+          pausedSeconds: updatedRow.pausedSeconds,
+          endedAt: updatedRow.endedAt,
+          durationSeconds: updatedRow.durationSeconds,
+          localDate: updatedRow.localDate,
+          shareWithPartner: updatedRow.shareWithPartner ?? true,
+          updatedAt: updatedRow.updatedAt,
+        };
+      };
+
+      if (body.action !== "start" && typeof navigator !== "undefined" && !navigator.onLine) {
+        const local = await applyOfflineFallback(body);
+        if (body.action === "complete") {
+          toast.info("Saved offline — will sync when back online");
+        }
+        return local;
+      }
+
+      try {
+        const res = await fetchWithTimeout(
+          "/api/partner/focus",
+          {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          },
+          FOCUS_FETCH_TIMEOUT_MS
+        );
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || "Focus action failed");
+        }
+        const data = (await res.json()) as {
+          session: PartnerFocusSessionItem;
+          routineCompletion?: PartnerRoutineCompletionItem | null;
+        };
+        const fs = data.session;
+
+        // Clear any older queued entries for this session once the server confirms.
+        if (body.action !== "start") {
+          writePendingFocusActions(
+            readPendingFocusActions().filter((item) => item.sessionId !== fs.id)
+          );
+        }
+
+        await persistFocusSessionToDexie(fs);
+
+        if (body.action === "complete" && body.markTaskDone && fs.taskId) {
+          const now = new Date().toISOString();
+          await db.tasks
+            .update(fs.taskId, { status: "done", completedAt: now, updatedAt: now, dirty: 0 })
+            .catch(() => {});
+        }
+
+        if (data.routineCompletion) {
+          await db.routineCompletions
+            .put(data.routineCompletion)
+            .catch(() => {});
+        }
+
+        return fs;
+      } catch (err) {
+        if (body.action !== "start" && isOfflineOrNetworkError(err)) {
+          const local = await applyOfflineFallback(body);
+          if (body.action === "complete") {
+            toast.info("Connection lost — session saved locally and will sync automatically");
+          }
+          return local;
+        }
+        throw err;
+      }
+    },
+    [persistFocusSessionToDexie, resolveOwnerSlot]
   );
 
   const updateProfileSettings = useCallback(

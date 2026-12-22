@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, Pencil, Star } from "lucide-react";
+import { Loader2, Plus, Trash2, Pencil, Star } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,6 +50,7 @@ export function FocusHistory({ sessions, targets, todayStr }: FocusHistoryProps)
   const [editItem, setEditItem] = useState<FocusSessionRecord | null>(null);
   const [editNotes, setEditNotes] = useState("");
   const [editRating, setEditRating] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   // Manual log state
@@ -83,61 +84,78 @@ export function FocusHistory({ sessions, targets, todayStr }: FocusHistoryProps)
   }
 
   function handleSaveEdit() {
-    if (!editItem) return;
+    if (!editItem || pending) return;
     startTransition(async () => {
-      const res = await updateFocusSessionAction({
-        id: editItem.id,
-        notes: editNotes,
-        focusRating: editRating,
-      });
-      if (res.ok) {
-        toast.success("Session updated");
-        setEditItem(null);
-        router.refresh();
-      } else {
-        toast.error("Failed to update session");
+      try {
+        const res = await updateFocusSessionAction({
+          id: editItem.id,
+          notes: editNotes,
+          focusRating: editRating,
+        });
+        if (res.ok) {
+          toast.success("Session updated");
+          setEditItem(null);
+          router.refresh();
+        } else {
+          toast.error("Failed to update session");
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to update session");
       }
     });
   }
 
   function handleDelete(id: string) {
+    if (pending) return;
+    setDeletingId(id);
     startTransition(async () => {
-      const res = await deleteFocusSessionAction(id);
-      if (res.ok) {
-        toast.success("Session removed");
-        router.refresh();
-      } else {
-        toast.error("Failed to remove session");
+      try {
+        const res = await deleteFocusSessionAction(id);
+        if (res.ok) {
+          toast.success("Session removed");
+          router.refresh();
+        } else {
+          toast.error("Failed to remove session");
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to remove session");
+      } finally {
+        setDeletingId(null);
       }
     });
   }
 
   function handleManualSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (pending) return;
     startTransition(async () => {
-      const res = await logManualFocusSessionAction({
-        mode: mMode,
-        targetType: mTargetType,
-        title: mTitle.trim() || undefined,
-        durationMinutes: Math.max(1, Number(mMinutes) || 25),
-        date: mDate,
-        courseId: mTargetType === "course" ? mCourseId || null : null,
-        taskId: mTargetType === "task" ? mTaskId || null : null,
-        assessmentId: mTargetType === "assessment" ? mAssessmentId || null : null,
-        projectId: mTargetType === "project" ? mProjectId || null : null,
-        dsaTopicId: mTargetType === "dsa" ? mDsaTopicId || null : null,
-        focusRating: mRating,
-        notes: mNotes.trim() || null,
-      });
+      try {
+        const res = await logManualFocusSessionAction({
+          mode: mMode,
+          targetType: mTargetType,
+          title: mTitle.trim() || undefined,
+          durationMinutes: Math.max(1, Number(mMinutes) || 25),
+          date: mDate,
+          courseId: mTargetType === "course" ? mCourseId || null : null,
+          taskId: mTargetType === "task" ? mTaskId || null : null,
+          assessmentId: mTargetType === "assessment" ? mAssessmentId || null : null,
+          projectId: mTargetType === "project" ? mProjectId || null : null,
+          dsaTopicId: mTargetType === "dsa" ? mDsaTopicId || null : null,
+          focusRating: mRating,
+          notes: mNotes.trim() || null,
+        });
 
-      if (res.ok) {
-        toast.success("Focus session logged");
-        setLogOpen(false);
-        setMTitle("");
-        setMNotes("");
-        router.refresh();
-      } else {
-        toast.error(res.error || "Failed to log session");
+        if (res.ok) {
+          toast.success("Focus session logged");
+          setLogOpen(false);
+          setMTitle("");
+          setMNotes("");
+          router.refresh();
+        } else {
+          toast.error(res.error || "Failed to log session");
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to log session");
       }
     });
   }
@@ -263,9 +281,13 @@ export function FocusHistory({ sessions, targets, todayStr }: FocusHistoryProps)
                     disabled={pending}
                     onClick={() => handleDelete(s.id)}
                     aria-label="Delete session"
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-muted-foreground hover:text-destructive hover:bg-muted transition-colors"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-muted-foreground hover:text-destructive hover:bg-muted disabled:opacity-50 transition-colors"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    {deletingId === s.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
                   </button>
                 </div>
               </div>
@@ -481,7 +503,8 @@ export function FocusHistory({ sessions, targets, todayStr }: FocusHistoryProps)
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={pending} className="min-h-[44px]">
+              <Button type="submit" disabled={pending} className="min-h-[44px] gap-1.5">
+                {pending && <Loader2 className="h-4 w-4 animate-spin" />}
                 {pending ? "Saving..." : "Save Session"}
               </Button>
             </DialogFooter>
@@ -541,9 +564,10 @@ export function FocusHistory({ sessions, targets, todayStr }: FocusHistoryProps)
               type="button"
               disabled={pending}
               onClick={handleSaveEdit}
-              className="min-h-[44px]"
+              className="min-h-[44px] gap-1.5"
             >
-              Save
+              {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+              {pending ? "Saving..." : "Save"}
             </Button>
           </DialogFooter>
         </DialogContent>

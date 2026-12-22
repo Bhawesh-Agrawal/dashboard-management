@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   Flame,
+  Loader2,
   Pencil,
   Plus,
   Sparkles,
@@ -17,6 +18,7 @@ import {
   User,
   Users,
 } from "lucide-react";
+import { toast } from "sonner";
 import { addDaysToDateStr, formatDateOnly, getTodayInTimezone } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 import {
@@ -193,6 +195,27 @@ export function PartnerHomeView({
   );
   const [statusFilter, setStatusFilter] = useState<HomeStatusFilter>("left");
   const [cheeredIds, setCheeredIds] = useState<Set<string>>(() => new Set());
+  const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set());
+
+  async function runItemAction(
+    key: string,
+    fn: () => Promise<void>,
+    fallbackMsg: string
+  ) {
+    if (busyKeys.has(key)) return;
+    setBusyKeys((prev) => new Set(prev).add(key));
+    try {
+      await fn();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : fallbackMsg);
+    } finally {
+      setBusyKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }
+  }
 
   const effectiveScope: HomeOwnershipScope = partnerConnected ? scope : "mine";
   const completionsByRoutine = useMemo(
@@ -380,8 +403,21 @@ export function PartnerHomeView({
     targetType: "task" | "routine_completion" | "focus_session",
     targetId: string
   ) {
-    setCheeredIds((prev) => new Set(prev).add(targetId));
-    await onCheer(targetType, targetId).catch(() => {});
+    const key = `cheer:${targetId}`;
+    if (busyKeys.has(key)) return;
+    setBusyKeys((prev) => new Set(prev).add(key));
+    try {
+      await onCheer(targetType, targetId);
+      setCheeredIds((prev) => new Set(prev).add(targetId));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send cheer");
+    } finally {
+      setBusyKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }
   }
 
   return (
@@ -503,10 +539,21 @@ export function PartnerHomeView({
                 {missionTask.ownerSlot === activeProfile.slot && (
                   <button
                     type="button"
-                    onClick={() => void onToggleTask(missionTask.id)}
-                    className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold espresso-pill transition-transform active:scale-95 touch-manipulation"
+                    disabled={busyKeys.has(`task-toggle:${missionTask.id}`)}
+                    onClick={() =>
+                      void runItemAction(
+                        `task-toggle:${missionTask.id}`,
+                        () => onToggleTask(missionTask.id),
+                        "Could not complete task"
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold espresso-pill transition-transform active:scale-95 disabled:opacity-60 touch-manipulation"
                   >
-                    <Check className="h-3.5 w-3.5" />
+                    {busyKeys.has(`task-toggle:${missionTask.id}`) ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Check className="h-3.5 w-3.5" />
+                    )}
                     <span>Complete</span>
                   </button>
                 )}
@@ -743,27 +790,42 @@ export function PartnerHomeView({
                         {isMine && (
                           <button
                             type="button"
-                            onClick={() => void onDeleteRoutine(item.id)}
+                            disabled={busyKeys.has(`routine-del:${item.id}`)}
+                            onClick={() =>
+                              void runItemAction(
+                                `routine-del:${item.id}`,
+                                () => onDeleteRoutine(item.id),
+                                "Could not delete item"
+                              )
+                            }
                             aria-label={`Delete "${item.name}"`}
-                            className="h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10 touch-manipulation"
+                            className="h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-50 touch-manipulation"
                           >
-                            <Trash2 className="h-3 w-3" />
+                            {busyKeys.has(`routine-del:${item.id}`) ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3 w-3" />
+                            )}
                           </button>
                         )}
                         {statusFilter !== "upcoming" && isMine && (
                           <button
                             type="button"
+                            disabled={busyKeys.has(`routine-toggle:${item.id}`)}
                             onClick={() => {
-                              if (target > 1) {
-                                const next = todayValue >= target ? 0 : todayValue + 1;
-                                void onToggleRoutine(item.id, selectedDate, next);
-                              } else {
-                                void onToggleRoutine(
-                                  item.id,
-                                  selectedDate,
-                                  completedToday ? 0 : 1
-                                );
-                              }
+                              const next =
+                                target > 1
+                                  ? todayValue >= target
+                                    ? 0
+                                    : todayValue + 1
+                                  : completedToday
+                                    ? 0
+                                    : 1;
+                              void runItemAction(
+                                `routine-toggle:${item.id}`,
+                                () => onToggleRoutine(item.id, selectedDate, next),
+                                "Could not update routine"
+                              );
                             }}
                             aria-label={
                               completedToday
@@ -771,13 +833,15 @@ export function PartnerHomeView({
                                 : `Complete "${item.name}"`
                             }
                             className={cn(
-                              "h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center justify-center transition-transform active:scale-95 touch-manipulation",
+                              "h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center justify-center transition-transform active:scale-95 disabled:opacity-60 touch-manipulation",
                               completedToday
                                 ? "bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16]"
                                 : "bg-[#FAF8F4] text-foreground dark:bg-[#3A2C23]"
                             )}
                           >
-                            {completedToday ? (
+                            {busyKeys.has(`routine-toggle:${item.id}`) ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : completedToday ? (
                               <Check className="h-3.5 w-3.5" strokeWidth={2.8} />
                             ) : target > 1 ? (
                               "+1"
@@ -850,8 +914,14 @@ export function PartnerHomeView({
                     <div className="flex items-start gap-3 min-w-0">
                       <button
                         type="button"
-                        disabled={!isMine}
-                        onClick={() => void onToggleTask(task.id)}
+                        disabled={!isMine || busyKeys.has(`task-toggle:${task.id}`)}
+                        onClick={() =>
+                          void runItemAction(
+                            `task-toggle:${task.id}`,
+                            () => onToggleTask(task.id),
+                            "Could not update task"
+                          )
+                        }
                         aria-label={
                           isMine
                             ? isDone
@@ -860,7 +930,7 @@ export function PartnerHomeView({
                             : `${owner.displayName}'s task`
                         }
                         className={cn(
-                          "mt-0.5 h-6 w-6 rounded-full flex items-center justify-center shrink-0 transition-colors touch-manipulation",
+                          "mt-0.5 h-6 w-6 rounded-full flex items-center justify-center shrink-0 transition-colors disabled:opacity-60 touch-manipulation",
                           isDone
                             ? "bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16]"
                             : isMine
@@ -868,7 +938,11 @@ export function PartnerHomeView({
                               : "border-2 border-[#D8CEC0] opacity-50 cursor-default"
                         )}
                       >
-                        {isDone && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                        {busyKeys.has(`task-toggle:${task.id}`) ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          isDone && <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                        )}
                       </button>
 
                       <div className="min-w-0 flex-1 space-y-1.5">
@@ -959,8 +1033,13 @@ export function PartnerHomeView({
                           )}
                           <button
                             type="button"
+                            disabled={busyKeys.has(`task-share:${task.id}`)}
                             onClick={() =>
-                              void onToggleTaskShare(task.id, !task.shareWithPartner)
+                              void runItemAction(
+                                `task-share:${task.id}`,
+                                () => onToggleTaskShare(task.id, !task.shareWithPartner),
+                                "Could not update sharing setting"
+                              )
                             }
                             title={
                               task.shareWithPartner
@@ -972,9 +1051,11 @@ export function PartnerHomeView({
                                 ? "Hide task from partner"
                                 : "Share task with partner"
                             }
-                            className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10 hover:text-foreground transition-colors touch-manipulation"
+                            className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10 hover:text-foreground transition-colors disabled:opacity-50 touch-manipulation"
                           >
-                            {task.shareWithPartner ? (
+                            {busyKeys.has(`task-share:${task.id}`) ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : task.shareWithPartner ? (
                               <Eye className="h-3.5 w-3.5" />
                             ) : (
                               <EyeOff className="h-3.5 w-3.5" />
@@ -982,11 +1063,22 @@ export function PartnerHomeView({
                           </button>
                           <button
                             type="button"
-                            onClick={() => void onDeleteTask(task.id)}
+                            disabled={busyKeys.has(`task-del:${task.id}`)}
+                            onClick={() =>
+                              void runItemAction(
+                                `task-del:${task.id}`,
+                                () => onDeleteTask(task.id),
+                                "Could not delete task"
+                              )
+                            }
                             aria-label={`Delete "${task.title}"`}
-                            className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10 hover:text-foreground transition-colors touch-manipulation"
+                            className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10 hover:text-foreground transition-colors disabled:opacity-50 touch-manipulation"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            {busyKeys.has(`task-del:${task.id}`) ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
                           </button>
                         </div>
                       </div>
@@ -995,11 +1087,15 @@ export function PartnerHomeView({
                         <div className="flex justify-end mt-2.5 pt-1">
                           <button
                             type="button"
-                            disabled={cheered}
+                            disabled={cheered || busyKeys.has(`cheer:${task.id}`)}
                             onClick={() => void handleCheerItem("task", task.id)}
-                            className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] dark:bg-[#3A2C23] px-3 py-1 text-[11px] font-bold transition-colors touch-manipulation"
+                            className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] dark:bg-[#3A2C23] px-3 py-1 text-[11px] font-bold transition-colors disabled:opacity-60 touch-manipulation"
                           >
-                            <Sparkles className="h-3 w-3" />
+                            {busyKeys.has(`cheer:${task.id}`) ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Sparkles className="h-3 w-3" />
+                            )}
                             <span>{cheered ? "Cheered" : "Cheer"}</span>
                           </button>
                         </div>

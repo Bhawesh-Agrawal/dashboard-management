@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   Flame,
+  Loader2,
   Pencil,
   Sparkles,
   Timer,
@@ -16,6 +17,7 @@ import {
   TrendingUp,
   Trophy,
 } from "lucide-react";
+import { toast } from "sonner";
 import { getTodayInTimezone } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 import {
@@ -92,6 +94,19 @@ export function PartnerRoutineDetailView({
   const [selectedDay, setSelectedDay] = useState<string>(todayStr);
   const [historyRange, setHistoryRange] = useState<"90d" | "14d">("90d");
   const [cheered, setCheered] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  async function runAction(key: string, fn: () => Promise<void>, fallbackMsg: string) {
+    if (busyKey) return;
+    setBusyKey(key);
+    try {
+      await fn();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : fallbackMsg);
+    } finally {
+      setBusyKey(null);
+    }
+  }
 
   const completionsMap = useMemo(() => {
     const lookup = buildCompletionsLookup(routineCompletions);
@@ -160,7 +175,14 @@ export function PartnerRoutineDetailView({
           {isMine && onToggleShare && (
             <button
               type="button"
-              onClick={() => void onToggleShare(routine.id, !routine.shareWithPartner)}
+              disabled={Boolean(busyKey)}
+              onClick={() =>
+                void runAction(
+                  "share",
+                  () => onToggleShare(routine.id, !routine.shareWithPartner),
+                  "Could not update sharing setting"
+                )
+              }
               aria-label={
                 routine.shareWithPartner ? "Hide from partner" : "Share with partner"
               }
@@ -169,9 +191,11 @@ export function PartnerRoutineDetailView({
                   ? "Visible to partner"
                   : "Private (tap to share)"
               }
-              className="h-9 w-9 rounded-full bg-[#EFEAE1] dark:bg-[#271E19] flex items-center justify-center text-muted-foreground hover:text-foreground touch-manipulation"
+              className="h-9 w-9 rounded-full bg-[#EFEAE1] dark:bg-[#271E19] flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-50 touch-manipulation"
             >
-              {routine.shareWithPartner ? (
+              {busyKey === "share" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : routine.shareWithPartner ? (
                 <Eye className="h-4 w-4" />
               ) : (
                 <EyeOff className="h-4 w-4" />
@@ -181,10 +205,11 @@ export function PartnerRoutineDetailView({
           {isMine && onEdit && (
             <button
               type="button"
+              disabled={Boolean(busyKey)}
               onClick={() => onEdit(routine)}
               aria-label={`Edit "${routine.name}"`}
               title="Edit"
-              className="h-9 w-9 rounded-full bg-[#EFEAE1] dark:bg-[#271E19] flex items-center justify-center text-muted-foreground hover:text-foreground touch-manipulation"
+              className="h-9 w-9 rounded-full bg-[#EFEAE1] dark:bg-[#271E19] flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-50 touch-manipulation"
             >
               <Pencil className="h-4 w-4" />
             </button>
@@ -192,15 +217,26 @@ export function PartnerRoutineDetailView({
           {isMine && onDelete && (
             <button
               type="button"
-              onClick={async () => {
-                await onDelete(routine.id);
-                onBack();
-              }}
+              disabled={Boolean(busyKey)}
+              onClick={() =>
+                void runAction(
+                  "delete",
+                  async () => {
+                    await onDelete(routine.id);
+                    onBack();
+                  },
+                  "Could not delete item"
+                )
+              }
               aria-label={`Delete "${routine.name}"`}
               title="Delete"
-              className="h-9 w-9 rounded-full bg-[#EFEAE1] dark:bg-[#271E19] flex items-center justify-center text-muted-foreground hover:text-foreground touch-manipulation"
+              className="h-9 w-9 rounded-full bg-[#EFEAE1] dark:bg-[#271E19] flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-50 touch-manipulation"
             >
-              <Trash2 className="h-4 w-4" />
+              {busyKey === "delete" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
             </button>
           )}
         </div>
@@ -265,32 +301,42 @@ export function PartnerRoutineDetailView({
 
               <button
                 type="button"
+                disabled={Boolean(busyKey)}
                 onClick={() => {
-                  if (target > 1) {
-                    const next = todayVal >= target ? 0 : todayVal + 1;
-                    void onToggleCompletion(routine.id, todayStr, next);
-                  } else {
-                    void onToggleCompletion(
-                      routine.id,
-                      todayStr,
-                      completedToday ? 0 : 1
-                    );
-                  }
+                  const next =
+                    target > 1
+                      ? todayVal >= target
+                        ? 0
+                        : todayVal + 1
+                      : completedToday
+                        ? 0
+                        : 1;
+                  void runAction(
+                    "toggle-today",
+                    () => onToggleCompletion(routine.id, todayStr, next),
+                    "Could not update completion"
+                  );
                 }}
                 className={cn(
-                  "inline-flex items-center justify-center gap-1.5 rounded-full px-5 py-3 text-xs font-bold transition-transform active:scale-95 touch-manipulation",
+                  "inline-flex items-center justify-center gap-1.5 rounded-full px-5 py-3 text-xs font-bold transition-transform active:scale-95 disabled:opacity-60 touch-manipulation",
                   completedToday
                     ? "bg-[#9C6B4E] text-white"
                     : "bg-[#FAF8F4] text-foreground dark:bg-[#3A2C23]"
                 )}
               >
-                <Check className="h-4 w-4" />
+                {busyKey === "toggle-today" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Check className="h-4 w-4" />
+                )}
                 <span>
-                  {completedToday
-                    ? "Completed Today ✓"
-                    : target > 1
-                      ? `Log +1 (${todayVal}/${target})`
-                      : "Mark Done Today"}
+                  {busyKey === "toggle-today"
+                    ? "Updating..."
+                    : completedToday
+                      ? "Completed Today ✓"
+                      : target > 1
+                        ? `Log +1 (${todayVal}/${target})`
+                        : "Mark Done Today"}
                 </span>
               </button>
             </>
@@ -298,15 +344,31 @@ export function PartnerRoutineDetailView({
             onCheer && (
               <button
                 type="button"
-                disabled={cheered}
-                onClick={async () => {
-                  setCheered(true);
-                  await onCheer("routine_completion", routine.id).catch(() => {});
-                }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-full px-5 py-3 text-xs font-bold bg-[#432E22] text-[#FAF8F4] touch-manipulation"
+                disabled={cheered || busyKey === "cheer"}
+                onClick={() =>
+                  void runAction(
+                    "cheer",
+                    async () => {
+                      await onCheer("routine_completion", routine.id);
+                      setCheered(true);
+                    },
+                    "Could not send cheer"
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1.5 rounded-full px-5 py-3 text-xs font-bold bg-[#432E22] text-[#FAF8F4] disabled:opacity-60 touch-manipulation"
               >
-                <Sparkles className="h-4 w-4" />
-                <span>{cheered ? `Cheered ${owner.displayName}!` : `Cheer ${owner.displayName}`}</span>
+                {busyKey === "cheer" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                <span>
+                  {busyKey === "cheer"
+                    ? "Sending..."
+                    : cheered
+                      ? `Cheered ${owner.displayName}!`
+                      : `Cheer ${owner.displayName}`}
+                </span>
               </button>
             )
           )}
@@ -452,26 +514,34 @@ export function PartnerRoutineDetailView({
               {isMine && (
                 <button
                   type="button"
+                  disabled={Boolean(busyKey)}
                   onClick={() => {
-                    if (target > 1) {
-                      const next =
-                        selectedDayInfo.value >= target ? 0 : selectedDayInfo.value + 1;
-                      void onToggleCompletion(routine.id, selectedDayInfo.dateStr, next);
-                    } else {
-                      void onToggleCompletion(
-                        routine.id,
-                        selectedDayInfo.dateStr,
-                        selectedDayInfo.done ? 0 : 1
-                      );
-                    }
+                    const next =
+                      target > 1
+                        ? selectedDayInfo.value >= target
+                          ? 0
+                          : selectedDayInfo.value + 1
+                        : selectedDayInfo.done
+                          ? 0
+                          : 1;
+                    void runAction(
+                      `day:${selectedDayInfo.dateStr}`,
+                      () => onToggleCompletion(routine.id, selectedDayInfo.dateStr, next),
+                      "Could not update day"
+                    );
                   }}
-                  className="rounded-full px-3.5 py-1.5 text-xs font-bold bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16] touch-manipulation"
+                  className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16] disabled:opacity-60 touch-manipulation"
                 >
-                  {selectedDayInfo.done
-                    ? "Undo Day"
-                    : target > 1
-                      ? "+1 This Day"
-                      : "Mark Done"}
+                  {busyKey === `day:${selectedDayInfo.dateStr}` && (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  )}
+                  <span>
+                    {selectedDayInfo.done
+                      ? "Undo Day"
+                      : target > 1
+                        ? "+1 This Day"
+                        : "Mark Done"}
+                  </span>
                 </button>
               )}
             </div>
@@ -501,22 +571,33 @@ export function PartnerRoutineDetailView({
                 {isMine ? (
                   <button
                     type="button"
+                    disabled={Boolean(busyKey)}
                     onClick={() => {
-                      if (target > 1) {
-                        const next = day.value >= target ? 0 : day.value + 1;
-                        void onToggleCompletion(routine.id, day.dateStr, next);
-                      } else {
-                        void onToggleCompletion(routine.id, day.dateStr, day.done ? 0 : 1);
-                      }
+                      const next =
+                        target > 1
+                          ? day.value >= target
+                            ? 0
+                            : day.value + 1
+                          : day.done
+                            ? 0
+                            : 1;
+                      void runAction(
+                        `list:${day.dateStr}`,
+                        () => onToggleCompletion(routine.id, day.dateStr, next),
+                        "Could not update day"
+                      );
                     }}
                     className={cn(
-                      "rounded-full px-3 py-1 text-[11px] font-bold touch-manipulation",
+                      "inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold disabled:opacity-60 touch-manipulation",
                       day.done
                         ? "bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16]"
                         : "bg-[#EFEAE1] dark:bg-[#3A2C23] text-foreground"
                     )}
                   >
-                    {day.done ? "Done ✓" : target > 1 ? "+1" : "Check"}
+                    {busyKey === `list:${day.dateStr}` && (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    )}
+                    <span>{day.done ? "Done ✓" : target > 1 ? "+1" : "Check"}</span>
                   </button>
                 ) : (
                   <span className="text-[11px] font-bold text-muted-foreground">

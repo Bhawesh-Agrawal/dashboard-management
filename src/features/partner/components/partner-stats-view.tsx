@@ -8,11 +8,13 @@ import {
   ChevronRight,
   Code2,
   Flame,
+  Loader2,
   Sparkles,
   Target,
   Timer,
   Users,
 } from "lucide-react";
+import { toast } from "sonner";
 import { addDaysToDateStr, getTodayInTimezone } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 import {
@@ -173,6 +175,7 @@ export function PartnerStatsView({
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [weeklyFocusScope, setWeeklyFocusScope] = useState<"mine" | "partner" | "both">("mine");
   const [cheered, setCheered] = useState(false);
+  const [cheering, setCheering] = useState(false);
 
   const canGoPrevMonth = heatmapMonthKey > earliestMonthKey;
   const canGoNextMonth = heatmapMonthKey < currentMonthKey;
@@ -781,19 +784,33 @@ export function PartnerStatsView({
 
             <button
               type="button"
-              disabled={cheered}
+              disabled={cheered || cheering}
               onClick={async () => {
-                setCheered(true);
-                await onCheer("task", "daily-comparison").catch(() => {});
-                setTimeout(() => setCheered(false), 3000);
+                if (cheering) return;
+                setCheering(true);
+                try {
+                  await onCheer("task", "daily-comparison");
+                  setCheered(true);
+                  setTimeout(() => setCheered(false), 3000);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not send cheer");
+                } finally {
+                  setCheering(false);
+                }
               }}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#FAF8F4] dark:bg-[#3A2C23] py-2.5 text-xs font-bold hover:opacity-90 transition-opacity touch-manipulation"
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#FAF8F4] dark:bg-[#3A2C23] py-2.5 text-xs font-bold hover:opacity-90 transition-opacity disabled:opacity-60 touch-manipulation"
             >
-              <Sparkles className="h-3.5 w-3.5 text-[#9C6B4E]" />
+              {cheering ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#9C6B4E]" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-[#9C6B4E]" />
+              )}
               <span>
-                {cheered
-                  ? `Cheer sent to ${otherProfile.displayName}!`
-                  : `Cheer ${otherProfile.displayName} on today`}
+                {cheering
+                  ? "Sending..."
+                  : cheered
+                    ? `Cheer sent to ${otherProfile.displayName}!`
+                    : `Cheer ${otherProfile.displayName} on today`}
               </span>
             </button>
           </section>

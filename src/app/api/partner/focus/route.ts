@@ -211,7 +211,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (payload.action === "pause") {
-      if (existing.status === "paused") {
+      if (existing.status !== "active") {
         return NextResponse.json({ session: serializeFocusSession(existing, actor.slot) });
       }
       const updated = await prisma.focusSession.update({
@@ -222,6 +222,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (payload.action === "resume") {
+      if (existing.status !== "paused") {
+        return NextResponse.json({ session: serializeFocusSession(existing, actor.slot) });
+      }
       const extraPausedSec = existing.pausedAt
         ? Math.max(0, Math.floor((now.getTime() - existing.pausedAt.getTime()) / 1000))
         : 0;
@@ -237,6 +240,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (payload.action === "cancel") {
+      if (existing.status === "completed") {
+        return NextResponse.json({ session: serializeFocusSession(existing, actor.slot) });
+      }
       const updated = await prisma.focusSession.update({
         where: { id: existing.id },
         data: { status: "cancelled", endedAt: now },
@@ -293,7 +299,7 @@ export async function POST(request: NextRequest) {
       completedAt: string;
     } | null = null;
 
-    if (payload.markRoutineDone && linkedRoutineId) {
+    if (payload.markRoutineDone && linkedRoutineId && existing.status !== "completed") {
       const routine = await prisma.routine.findFirst({
         where: { id: linkedRoutineId, userId: actor.userId },
         select: { id: true, targetValue: true },

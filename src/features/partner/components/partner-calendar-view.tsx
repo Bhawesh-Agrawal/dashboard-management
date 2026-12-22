@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Loader2,
   Pencil,
   Plus,
   Sparkles,
@@ -15,6 +16,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   addDaysToDateStr,
   formatDateOnly,
@@ -131,6 +133,19 @@ export function PartnerCalendarView({
   const [viewMode, setViewMode] = useState<"timeline" | "month">("timeline");
   const [filter, setFilter] = useState<"mine" | "both">("both");
   const [selectedBlock, setSelectedBlock] = useState<CalendarBlock | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  async function runBlockAction(key: string, fn: () => Promise<void>, fallbackMsg: string) {
+    if (busyAction) return;
+    setBusyAction(key);
+    try {
+      await fn();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : fallbackMsg);
+    } finally {
+      setBusyAction(null);
+    }
+  }
 
   const completionsByRoutine = useMemo(
     () => buildCompletionsLookup(routineCompletions),
@@ -464,18 +479,30 @@ export function PartnerCalendarView({
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => isMine && void onToggleTask(t.id)}
+                      disabled={!isMine || busyAction === `task:${t.id}`}
+                      onClick={() =>
+                        isMine &&
+                        void runBlockAction(
+                          `task:${t.id}`,
+                          () => onToggleTask(t.id),
+                          "Could not update task"
+                        )
+                      }
                       className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full bg-[#FAF8F4] dark:bg-[#3A2C23] px-3 py-1.5 text-xs font-bold transition-all touch-manipulation",
+                        "inline-flex items-center gap-1.5 rounded-full bg-[#FAF8F4] dark:bg-[#3A2C23] px-3 py-1.5 text-xs font-bold transition-all disabled:opacity-60 touch-manipulation",
                         t.status === "done" && "opacity-60 line-through"
                       )}
                     >
-                      <PartnerAvatar
-                        name={owner.displayName}
-                        avatarUrl={owner.avatarUrl}
-                        color={owner.identityColor}
-                        size="xs"
-                      />
+                      {busyAction === `task:${t.id}` ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <PartnerAvatar
+                          name={owner.displayName}
+                          avatarUrl={owner.avatarUrl}
+                          color={owner.identityColor}
+                          size="xs"
+                        />
+                      )}
                       <span>{t.title}</span>
                       {t.status === "done" && <Check className="h-3 w-3 text-foreground" />}
                     </button>
@@ -627,22 +654,39 @@ export function PartnerCalendarView({
                 <>
                   <button
                     type="button"
-                    onClick={async () => {
-                      await onToggleTask(selectedBlock.rawTask!.id);
-                      setSelectedBlock(null);
-                    }}
-                    className="flex-1 rounded-full bg-foreground text-background py-3 text-xs font-semibold touch-manipulation"
+                    disabled={Boolean(busyAction)}
+                    onClick={() =>
+                      void runBlockAction(
+                        "modal-toggle-task",
+                        async () => {
+                          await onToggleTask(selectedBlock.rawTask!.id);
+                          setSelectedBlock(null);
+                        },
+                        "Could not update task"
+                      )
+                    }
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-foreground text-background py-3 text-xs font-semibold disabled:opacity-60 touch-manipulation"
                   >
-                    {selectedBlock.isDone ? "Reopen Task" : "Mark Done ✓"}
+                    {busyAction === "modal-toggle-task" && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    )}
+                    <span>
+                      {busyAction === "modal-toggle-task"
+                        ? "Saving..."
+                        : selectedBlock.isDone
+                          ? "Reopen Task"
+                          : "Mark Done ✓"}
+                    </span>
                   </button>
                   <button
                     type="button"
+                    disabled={Boolean(busyAction)}
                     onClick={() => {
                       const t = selectedBlock.rawTask!;
                       setSelectedBlock(null);
                       onStartFocusTask(t);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-full px-4 py-3 text-xs font-bold espresso-pill touch-manipulation"
+                    className="inline-flex items-center gap-1.5 rounded-full px-4 py-3 text-xs font-bold espresso-pill disabled:opacity-60 touch-manipulation"
                   >
                     <Timer className="h-3.5 w-3.5" />
                     <span>Focus</span>
@@ -650,27 +694,39 @@ export function PartnerCalendarView({
                   {onEditTask && (
                     <button
                       type="button"
+                      disabled={Boolean(busyAction)}
                       aria-label="Edit task"
                       onClick={() => {
                         const t = selectedBlock.rawTask!;
                         setSelectedBlock(null);
                         onEditTask(t);
                       }}
-                      className="h-10 w-10 rounded-full bg-background/70 flex items-center justify-center text-muted-foreground hover:text-foreground touch-manipulation"
+                      className="h-10 w-10 rounded-full bg-background/70 flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-50 touch-manipulation"
                     >
                       <Pencil className="h-4 w-4" />
                     </button>
                   )}
                   <button
                     type="button"
+                    disabled={Boolean(busyAction)}
                     aria-label="Delete task"
-                    onClick={async () => {
-                      await onDeleteTask(selectedBlock.rawTask!.id);
-                      setSelectedBlock(null);
-                    }}
-                    className="h-10 w-10 rounded-full bg-background/70 flex items-center justify-center text-muted-foreground hover:text-foreground touch-manipulation"
+                    onClick={() =>
+                      void runBlockAction(
+                        "modal-delete-task",
+                        async () => {
+                          await onDeleteTask(selectedBlock.rawTask!.id);
+                          setSelectedBlock(null);
+                        },
+                        "Could not delete task"
+                      )
+                    }
+                    className="h-10 w-10 rounded-full bg-background/70 flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-50 touch-manipulation"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    {busyAction === "modal-delete-task" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" />
+                    )}
                   </button>
                 </>
               )}
@@ -679,28 +735,45 @@ export function PartnerCalendarView({
                 <div className="flex items-center gap-2 w-full">
                   <button
                     type="button"
-                    onClick={async () => {
-                      await onToggleRoutine(
-                        selectedBlock.rawRoutine!.id,
-                        selectedDate,
-                        selectedBlock.isDone ? 0 : 1
-                      );
-                      setSelectedBlock(null);
-                    }}
-                    className="flex-1 rounded-full bg-foreground text-background py-3 text-xs font-semibold touch-manipulation"
+                    disabled={Boolean(busyAction)}
+                    onClick={() =>
+                      void runBlockAction(
+                        "modal-toggle-routine",
+                        async () => {
+                          await onToggleRoutine(
+                            selectedBlock.rawRoutine!.id,
+                            selectedDate,
+                            selectedBlock.isDone ? 0 : 1
+                          );
+                          setSelectedBlock(null);
+                        },
+                        "Could not update routine"
+                      )
+                    }
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-foreground text-background py-3 text-xs font-semibold disabled:opacity-60 touch-manipulation"
                   >
-                    {selectedBlock.isDone ? "Undo Completion" : "Mark Completed ✓"}
+                    {busyAction === "modal-toggle-routine" && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    )}
+                    <span>
+                      {busyAction === "modal-toggle-routine"
+                        ? "Saving..."
+                        : selectedBlock.isDone
+                          ? "Undo Completion"
+                          : "Mark Completed ✓"}
+                    </span>
                   </button>
                   {onEditRoutine && (
                     <button
                       type="button"
+                      disabled={Boolean(busyAction)}
                       aria-label="Edit routine"
                       onClick={() => {
                         const r = selectedBlock.rawRoutine!;
                         setSelectedBlock(null);
                         onEditRoutine(r);
                       }}
-                      className="h-10 w-10 rounded-full bg-background/70 flex items-center justify-center text-muted-foreground hover:text-foreground touch-manipulation"
+                      className="h-10 w-10 rounded-full bg-background/70 flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-50 touch-manipulation"
                     >
                       <Pencil className="h-4 w-4" />
                     </button>
@@ -711,15 +784,30 @@ export function PartnerCalendarView({
               {!selectedBlock.isMine && selectedBlock.rawTask && (
                 <button
                   type="button"
-                  onClick={async () => {
-                    await onCheer("task", selectedBlock.rawTask!.id);
-                    setSelectedBlock(null);
-                  }}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-full py-3 text-xs font-semibold text-white touch-manipulation"
+                  disabled={Boolean(busyAction)}
+                  onClick={() =>
+                    void runBlockAction(
+                      "modal-cheer",
+                      async () => {
+                        await onCheer("task", selectedBlock.rawTask!.id);
+                        setSelectedBlock(null);
+                      },
+                      "Could not send cheer"
+                    )
+                  }
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-full py-3 text-xs font-semibold text-white disabled:opacity-60 touch-manipulation"
                   style={{ backgroundColor: "#F06A4E" }}
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Send Cheer to {selectedBlock.owner.displayName}</span>
+                  {busyAction === "modal-cheer" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {busyAction === "modal-cheer"
+                      ? "Sending..."
+                      : `Send Cheer to ${selectedBlock.owner.displayName}`}
+                  </span>
                 </button>
               )}
             </div>

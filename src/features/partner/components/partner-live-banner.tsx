@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Sparkles, Timer } from "lucide-react";
+import { Loader2, Sparkles, Timer } from "lucide-react";
+import { toast } from "sonner";
 import type { PartnerFocusSessionItem, PartnerProfileSummary } from "../types";
 import { PartnerAvatar } from "./partner-avatar";
 
@@ -34,6 +35,7 @@ export function PartnerLiveBanner({
 }: PartnerLiveBannerProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [cheered, setCheered] = useState(false);
+  const [cheering, setCheering] = useState(false);
 
   useEffect(() => {
     if (!liveSession || liveSession.status !== "active") return;
@@ -61,12 +63,16 @@ export function PartnerLiveBanner({
     remainingSec !== null ? formatClock(remainingSec) : formatClock(elapsedSec);
 
   async function handleCheer() {
-    if (!liveSession || cheered) return;
-    setCheered(true);
+    if (!liveSession || cheered || cheering) return;
+    setCheering(true);
     try {
       await onCheer(liveSession.id);
-    } finally {
+      setCheered(true);
       setTimeout(() => setCheered(false), 2500);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send cheer");
+    } finally {
+      setCheering(false);
     }
   }
 
@@ -109,13 +115,17 @@ export function PartnerLiveBanner({
         </span>
         <button
           type="button"
-          onClick={handleCheer}
-          disabled={cheered}
-          className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] text-[#3D2A1F] px-3 py-1.5 min-h-[34px] text-xs font-bold transition-transform active:scale-95 touch-manipulation"
+          onClick={() => void handleCheer()}
+          disabled={cheered || cheering}
+          className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] text-[#3D2A1F] px-3 py-1.5 min-h-[34px] text-xs font-bold transition-transform active:scale-95 disabled:opacity-60 touch-manipulation"
           aria-label={`Cheer ${partner.displayName}`}
         >
-          <Sparkles className="h-3 w-3" />
-          <span>{cheered ? "Sent!" : "Cheer"}</span>
+          {cheering ? (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          ) : (
+            <Sparkles className="h-3 w-3" />
+          )}
+          <span>{cheering ? "Sending..." : cheered ? "Sent!" : "Cheer"}</span>
         </button>
       </div>
     </div>

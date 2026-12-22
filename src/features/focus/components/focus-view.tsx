@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
+  Loader2,
   Pause,
   Play,
   Settings2,
@@ -324,43 +325,53 @@ export function FocusView({ data }: { data: FocusPageData }) {
   }
 
   function handleConfirmFinish() {
+    if (saving) return;
     const linkedTaskId = activeTimer?.taskId;
     const isDsa = activeTimer?.targetType === "dsa";
     startTransition(async () => {
-      const res = await completeTimer({
-        focusRating: finishRating,
-        notes: finishNotes,
-      });
-      if (res.ok) {
-        if (markTaskDoneOnFinish && linkedTaskId) {
-          await toggleTaskDone(linkedTaskId);
-        }
-        setFinishOpen(false);
-        toast.success(`Saved ${formatMinutesHuman(res.durationMinutes)} focus session`, {
-          action: isDsa
-            ? {
-                label: "Log DSA Attempt",
-                onClick: () => router.push("/dsa/problems"),
-              }
-            : undefined,
+      try {
+        const res = await completeTimer({
+          focusRating: finishRating,
+          notes: finishNotes,
         });
+        if (res.ok) {
+          if (markTaskDoneOnFinish && linkedTaskId) {
+            await toggleTaskDone(linkedTaskId);
+          }
+          setFinishOpen(false);
+          toast.success(`Saved ${formatMinutesHuman(res.durationMinutes)} focus session`, {
+            action: isDsa
+              ? {
+                  label: "Log DSA Attempt",
+                  onClick: () => router.push("/dsa/problems"),
+                }
+              : undefined,
+          });
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to save focus session");
       }
     });
   }
 
   function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     startTransition(async () => {
-      const res = await updateFocusSettingsAction(draftSettings);
-      if (res.ok) {
-        setSettings(draftSettings);
-        setMode(draftSettings.defaultMode);
-        setSettingsOpen(false);
-        syncDexieAfterServerAction();
-        toast.success("Focus settings saved");
-        router.refresh();
-      } else {
-        toast.error(res.error || "Failed to save settings");
+      try {
+        const res = await updateFocusSettingsAction(draftSettings);
+        if (res.ok) {
+          setSettings(draftSettings);
+          setMode(draftSettings.defaultMode);
+          setSettingsOpen(false);
+          syncDexieAfterServerAction();
+          toast.success("Focus settings saved");
+          router.refresh();
+        } else {
+          toast.error(res.error || "Failed to save settings");
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to save settings");
       }
     });
   }
@@ -931,6 +942,7 @@ export function FocusView({ data }: { data: FocusPageData }) {
             <Button
               type="button"
               variant="outline"
+              disabled={saving}
               onClick={() => setFinishOpen(false)}
               className="min-h-[44px]"
             >
@@ -940,8 +952,9 @@ export function FocusView({ data }: { data: FocusPageData }) {
               type="button"
               disabled={saving}
               onClick={handleConfirmFinish}
-              className="min-h-[44px]"
+              className="min-h-[44px] gap-1.5"
             >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
               {saving ? "Saving..." : "Save Session"}
             </Button>
           </DialogFooter>
@@ -1181,7 +1194,8 @@ export function FocusView({ data }: { data: FocusPageData }) {
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={saving} className="min-h-[44px]">
+              <Button type="submit" disabled={saving} className="min-h-[44px] gap-1.5">
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                 {saving ? "Saving..." : "Save Settings"}
               </Button>
             </DialogFooter>

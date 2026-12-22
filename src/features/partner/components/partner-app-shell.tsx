@@ -7,11 +7,13 @@ import {
   BarChart3,
   CalendarDays,
   Home,
+  Loader2,
   LogOut,
   Plus,
   Settings,
   Timer,
 } from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useSync } from "@/lib/sync/provider";
 import { resetLocalSyncState } from "@/lib/sync/db";
@@ -72,6 +74,7 @@ export function PartnerAppShell({
   const [createHour, setCreateHour] = useState<string | null>(null);
   const [editingTask, setEditingTask] = useState<PartnerTaskItem | null>(null);
   const [editingRoutine, setEditingRoutine] = useState<PartnerRoutineItem | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
 
   const openCreateSheet = (opts?: {
     kind?: QuickCreateKind;
@@ -111,10 +114,17 @@ export function PartnerAppShell({
   };
 
   async function handleSignOut() {
-    await resetLocalSyncState();
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    window.location.href = "/login";
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await resetLocalSyncState();
+      const supabase = createClient();
+      await supabase.auth.signOut();
+      window.location.href = "/login";
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not sign out — please retry");
+      setSigningOut(false);
+    }
   }
 
   const navItems = [
@@ -250,11 +260,16 @@ export function PartnerAppShell({
 
             <button
               type="button"
+              disabled={signingOut}
               onClick={() => void handleSignOut()}
-              className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors disabled:opacity-50"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out</span>
+              {signingOut ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <LogOut className="h-3.5 w-3.5" />
+              )}
+              <span>{signingOut ? "Signing out..." : "Sign Out"}</span>
             </button>
           </div>
         </aside>

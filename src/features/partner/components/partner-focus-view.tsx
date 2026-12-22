@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   Flame,
+  Loader2,
   Pause,
   Play,
   RotateCcw,
@@ -15,6 +16,7 @@ import {
   User,
   Users,
 } from "lucide-react";
+import { toast } from "sonner";
 import { formatDateOnly, getTodayInTimezone } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 import type {
@@ -135,6 +137,8 @@ export function PartnerFocusView({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [logFilter, setLogFilter] = useState<"mine" | "both">("both");
+  const [cheeredLogIds, setCheeredLogIds] = useState<Set<string>>(() => new Set());
+  const [cheeringLogId, setCheeringLogId] = useState<string | null>(null);
   const [completionPrompt, setCompletionPrompt] = useState<{
     sessionId: string;
     taskId: string | null;
@@ -253,13 +257,27 @@ export function PartnerFocusView({
         pomodoroBreakMin: activeProfile.shortBreakMin,
       });
       setNowMs(Date.now());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not start focus session");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runControl(action: "pause" | "resume" | "cancel", sessionId: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onFocusAction({ action, sessionId });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Action failed — please retry");
     } finally {
       setBusy(false);
     }
   }
 
   async function handleFinishClick() {
-    if (!myActiveSession) return;
+    if (!myActiveSession || busy) return;
     setCompletionPrompt({
       sessionId: myActiveSession.id,
       taskId: myActiveSession.taskId,
@@ -284,6 +302,14 @@ export function PartnerFocusView({
         markRoutineDone: Boolean(completionPrompt.routineId && markRoutineDone),
       });
       setCompletionPrompt(null);
+      if (typeof navigator === "undefined" || navigator.onLine) {
+        const mins = Math.max(1, Math.round(completionPrompt.durationSec / 60));
+        toast.success(`Saved ${mins}m focus session`);
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to save session — please retry"
+      );
     } finally {
       setBusy(false);
     }
@@ -505,22 +531,24 @@ export function PartnerFocusView({
               type="button"
               disabled={busy}
               onClick={() => void handleStart()}
-              className="w-full max-w-[240px] inline-flex items-center justify-center gap-2 rounded-full py-3.5 text-sm font-bold espresso-pill transition-transform active:scale-[0.98] touch-manipulation"
+              className="w-full max-w-[240px] inline-flex items-center justify-center gap-2 rounded-full py-3.5 text-sm font-bold espresso-pill transition-transform active:scale-[0.98] disabled:opacity-70 touch-manipulation"
             >
-              <Play className="h-4 w-4 fill-current" />
-              <span>Start Focus</span>
+              {busy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Play className="h-4 w-4 fill-current" />
+              )}
+              <span>{busy ? "Starting..." : "Start Focus"}</span>
             </button>
           ) : (
             <div className="flex items-center justify-center gap-3 pt-1">
               <button
                 type="button"
                 disabled={busy}
-                onClick={() =>
-                  void onFocusAction({ action: "cancel", sessionId: myActiveSession.id })
-                }
+                onClick={() => void runControl("cancel", myActiveSession.id)}
                 aria-label="Cancel session"
                 title="Cancel session"
-                className="h-11 w-11 rounded-full bg-[#EFEAE1] dark:bg-[#3A2C23] flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors touch-manipulation"
+                className="h-11 w-11 rounded-full bg-[#EFEAE1] dark:bg-[#3A2C23] flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-60 transition-colors touch-manipulation"
               >
                 <Square className="h-4 w-4" />
               </button>
@@ -529,27 +557,31 @@ export function PartnerFocusView({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() =>
-                    void onFocusAction({ action: "pause", sessionId: myActiveSession.id })
-                  }
+                  onClick={() => void runControl("pause", myActiveSession.id)}
                   aria-label="Pause timer"
                   title="Pause timer"
-                  className="h-14 w-14 rounded-full espresso-pill flex items-center justify-center transition-transform active:scale-95 touch-manipulation"
+                  className="h-14 w-14 rounded-full espresso-pill flex items-center justify-center disabled:opacity-70 transition-transform active:scale-95 touch-manipulation"
                 >
-                  <Pause className="h-5 w-5" />
+                  {busy ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <Pause className="h-5 w-5" />
+                  )}
                 </button>
               ) : (
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() =>
-                    void onFocusAction({ action: "resume", sessionId: myActiveSession.id })
-                  }
+                  onClick={() => void runControl("resume", myActiveSession.id)}
                   aria-label="Resume timer"
                   title="Resume timer"
-                  className="h-14 w-14 rounded-full espresso-pill flex items-center justify-center transition-transform active:scale-95 touch-manipulation"
+                  className="h-14 w-14 rounded-full espresso-pill flex items-center justify-center disabled:opacity-70 transition-transform active:scale-95 touch-manipulation"
                 >
-                  <RotateCcw className="h-5 w-5" />
+                  {busy ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="h-5 w-5" />
+                  )}
                 </button>
               )}
 
@@ -559,10 +591,14 @@ export function PartnerFocusView({
                 onClick={() => void handleFinishClick()}
                 aria-label="Finish and save session"
                 title="Finish & save"
-                className="h-11 px-4 rounded-full bg-[#9C6B4E] text-white inline-flex items-center gap-1.5 text-xs font-bold transition-transform active:scale-95 touch-manipulation"
+                className="h-11 px-4 rounded-full bg-[#9C6B4E] text-white inline-flex items-center gap-1.5 text-xs font-bold disabled:opacity-70 transition-transform active:scale-95 touch-manipulation"
               >
-                <CheckCircle2 className="h-4 w-4" />
-                <span>Done</span>
+                {busy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4" />
+                )}
+                <span>{busy ? "Saving..." : "Done"}</span>
               </button>
             </div>
           )}
@@ -670,11 +706,29 @@ export function PartnerFocusView({
                     {!isMine && (
                       <button
                         type="button"
-                        onClick={() => void onCheer("focus_session", fs.id)}
-                        className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] dark:bg-[#3A2C23] px-3 py-1 text-[11px] font-bold hover:opacity-90"
+                        disabled={cheeredLogIds.has(fs.id) || cheeringLogId === fs.id}
+                        onClick={async () => {
+                          if (cheeringLogId === fs.id) return;
+                          setCheeringLogId(fs.id);
+                          try {
+                            await onCheer("focus_session", fs.id);
+                            setCheeredLogIds((prev) => new Set(prev).add(fs.id));
+                          } catch (err) {
+                            toast.error(
+                              err instanceof Error ? err.message : "Could not send cheer"
+                            );
+                          } finally {
+                            setCheeringLogId(null);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] dark:bg-[#3A2C23] px-3 py-1 text-[11px] font-bold hover:opacity-90 disabled:opacity-60"
                       >
-                        <Sparkles className="h-3 w-3" />
-                        <span>Cheer</span>
+                        {cheeringLogId === fs.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3 w-3" />
+                        )}
+                        <span>{cheeredLogIds.has(fs.id) ? "Cheered" : "Cheer"}</span>
                       </button>
                     )}
                   </div>
@@ -745,8 +799,9 @@ export function PartnerFocusView({
             <div className="flex gap-2">
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => setCompletionPrompt(null)}
-                className="flex-1 rounded-full bg-[#EFEAE1] dark:bg-[#3A2C23] py-2.5 text-xs font-bold"
+                className="flex-1 rounded-full bg-[#EFEAE1] dark:bg-[#3A2C23] py-2.5 text-xs font-bold disabled:opacity-50"
               >
                 Keep Running
               </button>
@@ -754,9 +809,10 @@ export function PartnerFocusView({
                 type="button"
                 disabled={busy}
                 onClick={() => void confirmComplete()}
-                className="flex-1 rounded-full py-2.5 text-xs font-bold espresso-pill"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 text-xs font-bold espresso-pill disabled:opacity-75"
               >
-                Save Session
+                {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{busy ? "Saving..." : "Save Session"}</span>
               </button>
             </div>
           </div>

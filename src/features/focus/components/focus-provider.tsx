@@ -199,8 +199,12 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
         }
         return;
       }
-      // If PhoneBox (or another tab) completed/cancelled or paused/resumed the same server session, reflect it here
+      // If PhoneBox (or another tab) completed/cancelled or paused/resumed the same server session, reflect it here.
+      // Never wipe a running local timer while offline — Dexie may simply be stale or missing the row.
       if (!serverActive && prev.sessionId) {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          return;
+        }
         activeTimerRef.current = null;
         writeStoredTimer(null);
         setActiveTimer(null);
@@ -284,18 +288,27 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
         clientRequestId,
         replaceActive: input.replaceActive ?? true,
         replaceMode: input.replaceMode ?? "cancel",
-      }).then((res) => {
-        if (res.ok) {
-          setAndPersist((curr) =>
-            curr && curr.clientRequestId === clientRequestId
-              ? { ...curr, sessionId: res.id, title: res.title }
-              : curr
+      })
+        .then((res) => {
+          if (res.ok) {
+            setAndPersist((curr) =>
+              curr && curr.clientRequestId === clientRequestId
+                ? { ...curr, sessionId: res.id, title: res.title }
+                : curr
+            );
+            return res.id;
+          }
+          toast.error(res.error);
+          return null;
+        })
+        .catch((err) => {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : "Running locally — could not sync session start"
           );
-          return res.id;
-        }
-        toast.error(res.error);
-        return null;
-      });
+          return null;
+        });
 
       startInFlightRef.current = { clientRequestId, promise: startPromise };
       await startPromise;
@@ -326,12 +339,16 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
 
     const targetId = await resolveSessionId(prev);
     if (targetId) {
-      await pauseFocusSessionAction({
-        id: targetId,
-        pausedAtMs: now,
-        pausedSeconds: pausedTotalSec,
-        completedCycles: cycles,
-      });
+      try {
+        await pauseFocusSessionAction({
+          id: targetId,
+          pausedAtMs: now,
+          pausedSeconds: pausedTotalSec,
+          completedCycles: cycles,
+        });
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Paused locally — sync failed");
+      }
     }
   }, [resolveSessionId, setAndPersist]);
 
@@ -349,10 +366,14 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
 
     const targetId = await resolveSessionId(prev);
     if (targetId) {
-      await resumeFocusSessionAction({
-        id: targetId,
-        pausedSeconds: pausedTotalSec,
-      });
+      try {
+        await resumeFocusSessionAction({
+          id: targetId,
+          pausedSeconds: pausedTotalSec,
+        });
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Resumed locally — sync failed");
+      }
     }
   }, [resolveSessionId, setAndPersist]);
 
@@ -361,8 +382,12 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
     if (!activeTimer?.sessionId) return;
     const syncNow = async () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      const res = await getActiveFocusSessionAction();
-      if (res.ok) hydrateFromServer(res.activeSession);
+      try {
+        const res = await getActiveFocusSessionAction();
+        if (res.ok) hydrateFromServer(res.activeSession);
+      } catch {
+        // Offline or transient network error — keep local timer running untouched
+      }
     };
     const id = window.setInterval(syncNow, 30_000);
     window.addEventListener("focus", syncNow);
@@ -397,48 +422,57 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
       const durationMinutes = Math.max(1, Math.round(durationSeconds / 60));
 
       let sessionId = current.sessionId;
-      if (!sessionId) {
-        const started = await startFocusSessionAction({
-          mode: current.mode,
-          targetType: current.targetType,
-          title: current.title,
-          courseId: current.courseId ?? null,
-          taskId: current.taskId ?? null,
-          assessmentId: current.assessmentId ?? null,
-          projectId: current.projectId ?? null,
-          dsaTopicId: current.dsaTopicId ?? null,
-          dsaProblemId: current.dsaProblemId ?? null,
-          clientRequestId: current.clientRequestId,
+      try {
+        if (!sessionId) {
+          const started = await startFocusSessionAction({
+            mode: current.mode,
+            targetType: current.targetType,
+            title: current.title,
+            courseId: current.courseId ?? null,
+            taskId: current.taskId ?? null,
+            assessmentId: current.assessmentId ?? null,
+            projectId: current.projectId ?? null,
+            dsaTopicId: current.dsaTopicId ?? null,
+            dsaProblemId: current.dsaProblemId ?? null,
+            clientRequestId: current.clientRequestId,
+          });
+          if (started.ok) sessionId = started.id;
+        }
+
+        if (!sessionId) {
+          toast.error("Could not save focus session");
+          return { ok: false, durationMinutes };
+        }
+
+        const res = await completeFocusSessionAction({
+          id: sessionId,
+          durationSeconds,
+          completedCycles:
+            current.mode === "pomodoro"
+              ? current.phase === "work" && snap.isPhaseComplete
+                ? current.completedCycles + 1
+                : current.completedCycles
+              : 0,
+          focusRating: opts?.focusRating ?? null,
+          notes: opts?.notes ?? null,
         });
-        if (started.ok) sessionId = started.id;
-      }
 
-      if (!sessionId) {
-        toast.error("Could not save focus session");
+        if (!res.ok) {
+          toast.error(res.error || "Failed to save focus session");
+          return { ok: false, durationMinutes };
+        }
+
+        setAndPersist(() => null);
+        router.refresh();
+        return { ok: true, durationMinutes };
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : "Connection lost — focus session kept running so you can retry"
+        );
         return { ok: false, durationMinutes };
       }
-
-      const res = await completeFocusSessionAction({
-        id: sessionId,
-        durationSeconds,
-        completedCycles:
-          current.mode === "pomodoro"
-            ? current.phase === "work" && snap.isPhaseComplete
-              ? current.completedCycles + 1
-              : current.completedCycles
-            : 0,
-        focusRating: opts?.focusRating ?? null,
-        notes: opts?.notes ?? null,
-      });
-
-      if (!res.ok) {
-        toast.error(res.error || "Failed to save focus session");
-        return { ok: false, durationMinutes };
-      }
-
-      setAndPersist(() => null);
-      router.refresh();
-      return { ok: true, durationMinutes };
     },
     [activeTimer, router, setAndPersist]
   );
@@ -449,10 +483,15 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
     if (!current) return;
     const snap = computeTimerSnapshot(current, now);
     if (current.sessionId) {
-      await cancelFocusSessionAction({
-        id: current.sessionId,
-        durationSeconds: snap.totalWorkSeconds,
-      });
+      try {
+        await cancelFocusSessionAction({
+          id: current.sessionId,
+          durationSeconds: snap.totalWorkSeconds,
+        });
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not cancel session on server");
+        return;
+      }
     }
     setAndPersist(() => null);
     router.refresh();

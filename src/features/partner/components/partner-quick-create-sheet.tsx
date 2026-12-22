@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Calendar, CheckCircle2, Clock, Flame, Repeat, X } from "lucide-react";
+import { Calendar, CheckCircle2, Clock, Flame, Loader2, Repeat, X } from "lucide-react";
+import { toast } from "sonner";
 import { addDaysToDateStr, formatDateOnly, getTodayInTimezone } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 import type { CreatePartnerRoutineInput, CreatePartnerTaskInput } from "../lib/use-partner-sync";
@@ -207,6 +208,8 @@ function PartnerQuickCreateSheetInner({
       setTitle("");
       setNotes("");
       onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save item — please retry");
     } finally {
       setSubmitting(false);
     }
@@ -235,9 +238,10 @@ function PartnerQuickCreateSheetInner({
           </h2>
           <button
             type="button"
+            disabled={submitting}
             onClick={onClose}
             aria-label="Close create dialog"
-            className="h-9 w-9 rounded-full bg-[#EFEAE1] dark:bg-[#3A2C23] flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors touch-manipulation"
+            className="h-9 w-9 rounded-full bg-[#EFEAE1] dark:bg-[#3A2C23] flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50 touch-manipulation"
           >
             <X className="h-4 w-4" />
           </button>
@@ -586,17 +590,20 @@ function PartnerQuickCreateSheetInner({
           <button
             type="submit"
             disabled={!title.trim() || submitting}
-            className="w-full rounded-full espresso-pill py-3.5 text-sm font-bold hover:opacity-95 disabled:opacity-50 transition-all active:scale-[0.99] touch-manipulation"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-full espresso-pill py-3.5 text-sm font-bold hover:opacity-95 disabled:opacity-50 transition-all active:scale-[0.99] touch-manipulation"
           >
-            {submitting
-              ? "Saving..."
-              : isEditing
-                ? "Save Changes"
-                : kind === "todo"
-                  ? "Create To-Do"
-                  : kind === "daily_task"
-                    ? "Create Routine"
-                    : "Create Habit"}
+            {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+            <span>
+              {submitting
+                ? "Saving..."
+                : isEditing
+                  ? "Save Changes"
+                  : kind === "todo"
+                    ? "Create To-Do"
+                    : kind === "daily_task"
+                      ? "Create Routine"
+                      : "Create Habit"}
+            </span>
           </button>
         </form>
       </div>

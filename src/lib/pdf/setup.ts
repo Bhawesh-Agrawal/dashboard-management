@@ -1,20 +1,35 @@
 "use client";
 
 import { pdfjs } from "react-pdf";
+import {
+  PDFJS_WORKER_SRC,
+  PDFJS_HIGHLIGHTER_WORKER_SRC,
+  PDFJS_CMAP_URL,
+  PDFJS_STANDARD_FONTS_URL,
+  getPdfWorkerSrc,
+  preparePdfjsWorkerVersion,
+} from "./constants";
 
 let configured = false;
 
-export const PDFJS_WORKER_SRC = "/pdfjs/pdf.worker.min.mjs";
-export const PDFJS_CMAP_URL = "/pdfjs/cmaps/";
-export const PDFJS_STANDARD_FONTS_URL = "/pdfjs/standard_fonts/";
+export {
+  PDFJS_WORKER_SRC,
+  PDFJS_HIGHLIGHTER_WORKER_SRC,
+  PDFJS_CMAP_URL,
+  PDFJS_STANDARD_FONTS_URL,
+  getPdfWorkerSrc,
+};
 
 export function configurePdfWorker() {
-  if (configured) return;
   if (typeof window === "undefined") return;
 
-  pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_SRC;
+  preparePdfjsWorkerVersion(pdfjs.version);
 
-  configured = true;
+  const workerSrc = getPdfWorkerSrc(pdfjs.version);
+  if (!configured || pdfjs.GlobalWorkerOptions.workerSrc !== workerSrc) {
+    pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
+    configured = true;
+  }
 }
 
 export function getPdfDocumentProxy(url: string, httpHeaders?: Record<string, string>) {

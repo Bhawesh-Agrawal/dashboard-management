@@ -5,7 +5,7 @@ import { useDailyBriefsLocal } from "@/lib/sync/read-hooks";
 import { BriefView } from "@/features/briefs/components/brief-view";
 
 export function BriefClient() {
-  const { morning, midday, evening, cardOrder, enabledCards, middayEnabled } =
+  const { morning, midday, evening, cardOrder, enabledCards, middayEnabled, isLoaded } =
     useDailyBriefsLocal();
 
   return (
@@ -22,6 +22,7 @@ export function BriefClient() {
         cardOrder={cardOrder}
         enabledCards={enabledCards}
         middayEnabled={middayEnabled}
+        isLoaded={isLoaded}
       />
     </div>
   );

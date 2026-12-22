@@ -218,8 +218,16 @@ export function isBriefPayloadV1(payload: unknown): payload is BriefPayload {
  * Returns null if the payload is malformed.
  */
 export function parseStoredBriefPayload(payload: unknown): AnyBriefPayload | null {
-  if (isBriefPayloadV2(payload) || isBriefPayloadV1(payload)) {
-    return payload;
+  let candidate = payload;
+  if (typeof candidate === "string") {
+    try {
+      candidate = JSON.parse(candidate);
+    } catch {
+      return null;
+    }
+  }
+  if (isBriefPayloadV2(candidate) || isBriefPayloadV1(candidate)) {
+    return candidate;
   }
   return null;
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { proxy } from "@/proxy";
+import { proxy, config as proxyConfig } from "@/proxy";
 import { NextRequest } from "next/server";
 
 const mockGetUser = vi.fn();
@@ -101,5 +101,13 @@ describe("Proxy Session Verification (src/proxy.ts)", () => {
     const response = await proxy(request);
 
     expect(response.headers.get("x-middleware-request-x-user-id")).toBe("verified-user-456");
+  });
+
+  it("excludes static /pdfjs/* worker assets from proxy matcher", () => {
+    const matcherPattern = proxyConfig.matcher[0];
+    const regex = new RegExp(`^${matcherPattern}$`);
+    expect(regex.test("/pdfjs/pdf.worker.min.mjs")).toBe(false);
+    expect(regex.test("/pdfjs/highlighter.worker.min.mjs")).toBe(false);
+    expect(regex.test("/today")).toBe(true);
   });
 });

@@ -135,6 +135,7 @@ vi.mock("@/lib/prisma", () => ({
 
 describe("Brief Scheduling Across Ticks, Timezones, and Missed Ticks (Step 8)", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     state.timezone = "Asia/Kathmandu";
     state.prefs = [];
     state.sent = [];
@@ -155,12 +156,15 @@ describe("Brief Scheduling Across Ticks, Timezones, and Missed Ticks (Step 8)", 
     );
     expect(atTarget.sent).toBe(1);
 
-    // 07:05 NPT = 01:20 UTC -> deduped
+    // 07:05 NPT = 01:20 UTC -> deduped, and brief is NOT regenerated again
     const after = await withSimulatedTime("2026-11-25T01:20:00.000Z", () =>
       runNotificationScheduler(false, { only: "morning_brief", sendPush })
     );
     expect(after.sent).toBe(0);
     expect(sendPush).toHaveBeenCalledTimes(1);
+
+    const { generateAndPersistBrief } = await import("@/features/briefs/lib/generate");
+    expect(generateAndPersistBrief).toHaveBeenCalledTimes(1);
   });
 
   it("recovers from a missed first tick within the 3-hour grace window, and skips after 3 hours", async () => {

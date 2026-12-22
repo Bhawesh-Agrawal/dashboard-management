@@ -240,12 +240,12 @@ export async function generateReview(
     orderBy: { periodStart: "desc" },
   });
 
-  // For daily reviews or failed fallback reviews, regenerate automatically.
-  // For other valid reviews, return existing unless replaceExisting is set.
+  // Enforce strict one-time generation per period across all review types
+  // (daily, weekly, monthly, quarterly). Only retry automatically if the
+  // existing row is a failed fallback review.
   if (
     existing &&
     !options?.replaceExisting &&
-    type !== "daily" &&
     !isFallbackReview(existing.summary)
   ) {
     return {

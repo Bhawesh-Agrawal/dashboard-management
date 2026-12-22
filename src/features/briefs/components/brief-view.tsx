@@ -1,11 +1,14 @@
 "use client";
 
-import { useState, useTransition, useEffect } from "react";
+import { useState, useTransition, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, Copy, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
-import { regenerateBriefAction } from "@/features/briefs/lib/actions";
+import {
+  ensureDailyBriefAction,
+  getLatestDailyBriefsAction,
+} from "@/features/briefs/lib/actions";
 import { syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 import { pinTravelDocuments } from "@/features/briefs/lib/pin-tickets";
 import { maskBriefPayloadForDebug } from "@/features/briefs/lib/debug-mask";
@@ -94,6 +97,22 @@ function normalizeToV2(item: StoredBriefItem | null): BriefPayloadV2 | null {
   return null;
 }
 
+function pickNewerBrief(
+  current: StoredBriefItem | null,
+  incoming: StoredBriefItem | null
+): StoredBriefItem | null {
+  if (!incoming) return current;
+  if (!current) return incoming;
+  if (incoming.forDate > current.forDate) return incoming;
+  if (
+    incoming.forDate === current.forDate &&
+    incoming.generatedAt > current.generatedAt
+  ) {
+    return incoming;
+  }
+  return current;
+}
+
 export function BriefView({
   initialMorning,
   initialMidday = null,
@@ -101,6 +120,7 @@ export function BriefView({
   cardOrder = DEFAULT_CARD_ORDER,
   enabledCards,
   middayEnabled = false,
+  isLoaded = true,
 }: {
   initialMorning: StoredBriefItem | null;
   initialMidday?: StoredBriefItem | null;
@@ -108,12 +128,28 @@ export function BriefView({
   cardOrder?: BriefCardId[];
   enabledCards?: BriefCardId[];
   middayEnabled?: boolean;
+  isLoaded?: boolean;
 }) {
-  const [briefs, setBriefs] = useState<Record<BriefKindV2, StoredBriefItem | null>>({
-    morning: initialMorning,
-    midday: initialMidday,
-    evening: initialEvening,
+  const [serverBriefs, setServerBriefs] = useState<
+    Record<BriefKindV2, StoredBriefItem | null>
+  >({
+    morning: null,
+    midday: null,
+    evening: null,
   });
+  const [targetDates, setTargetDates] = useState<Record<BriefKindV2, string> | null>(
+    null
+  );
+  const [serverChecked, setServerChecked] = useState(false);
+
+  const briefs = useMemo(
+    () => ({
+      morning: pickNewerBrief(initialMorning, serverBriefs.morning),
+      midday: pickNewerBrief(initialMidday, serverBriefs.midday),
+      evening: pickNewerBrief(initialEvening, serverBriefs.evening),
+    }),
+    [initialMorning, initialMidday, initialEvening, serverBriefs]
+  );
 
   const [activeKind, setActiveKind] = useState<BriefKindV2>(() => {
     const hr = new Date().getHours();
@@ -123,15 +159,71 @@ export function BriefView({
   });
 
   const [isPending, startTransition] = useTransition();
-  const [cooldownSec, setCooldownSec] = useState(0);
+  const attemptedEnsureRef = useRef<Set<string>>(new Set());
 
+  // Hydrate latest server briefs once on mount (in case cron generated one before Dexie pulled)
   useEffect(() => {
-    if (cooldownSec <= 0) return;
-    const timer = setInterval(() => {
-      setCooldownSec((s) => (s <= 1 ? 0 : s - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [cooldownSec]);
+    let cancelled = false;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return;
+    }
+
+    getLatestDailyBriefsAction()
+      .then((res) => {
+        if (cancelled) return;
+        setTargetDates(res.targetDates);
+        setServerBriefs((prev) => ({
+          morning: pickNewerBrief(prev.morning, res.morning),
+          midday: pickNewerBrief(prev.midday, res.midday),
+          evening: pickNewerBrief(prev.evening, res.evening),
+        }));
+      })
+      .catch(() => {
+        // Offline or auth error — keep local Dexie briefs
+      })
+      .finally(() => {
+        if (!cancelled) setServerChecked(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Automatically generate the active brief once if missing for today's target date
+  useEffect(() => {
+    if (!isLoaded || !serverChecked) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+
+    const targetDate = targetDates?.[activeKind] ?? "";
+    const existing = briefs[activeKind];
+    const hasCurrentForTarget = Boolean(
+      existing && (!targetDate || existing.forDate >= targetDate)
+    );
+    if (hasCurrentForTarget) return;
+
+    const attemptKey = `${activeKind}:${targetDate || "today"}`;
+    if (attemptedEnsureRef.current.has(attemptKey)) return;
+    attemptedEnsureRef.current.add(attemptKey);
+
+    startTransition(async () => {
+      const res = await ensureDailyBriefAction(activeKind);
+      if (res.success && res.payload) {
+        setServerBriefs((prev) => ({
+          ...prev,
+          [activeKind]: {
+            kind: activeKind,
+            forDate: res.payload!.forDate,
+            generatedAt: res.payload!.generatedAt,
+            payload: res.payload!,
+          },
+        }));
+        if (!res.alreadyExists) {
+          syncDexieAfterServerAction();
+        }
+      }
+    });
+  }, [activeKind, briefs, isLoaded, serverChecked, targetDates]);
 
   useEffect(() => {
     const payloads = [briefs.morning?.payload, briefs.midday?.payload, briefs.evening?.payload]
@@ -145,12 +237,11 @@ export function BriefView({
   const currentItem = briefs[activeKind];
   const v2 = normalizeToV2(currentItem);
 
-  function handleRegenerate() {
-    if (cooldownSec > 0) return;
+  function handleGenerateOnce() {
     startTransition(async () => {
-      const res = await regenerateBriefAction(activeKind);
+      const res = await ensureDailyBriefAction(activeKind);
       if (res.success && res.payload) {
-        setBriefs((prev) => ({
+        setServerBriefs((prev) => ({
           ...prev,
           [activeKind]: {
             kind: activeKind,
@@ -160,13 +251,8 @@ export function BriefView({
           },
         }));
         syncDexieAfterServerAction();
-        setCooldownSec(60);
-        toast.success("Brief updated");
       } else {
-        if (res.cooldownRemainingSec) {
-          setCooldownSec(res.cooldownRemainingSec);
-        }
-        toast.error(res.error ?? "Failed to regenerate brief");
+        toast.error(res.error ?? "Failed to generate brief");
       }
     });
   }
@@ -241,31 +327,37 @@ export function BriefView({
           >
             Ask about today
           </Link>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleRegenerate}
-            disabled={isPending || cooldownSec > 0}
-            className="min-h-[44px]"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isPending ? "animate-spin" : ""}`} />
-            {isPending
-              ? "Generating..."
-              : cooldownSec > 0
-              ? `Wait ${cooldownSec}s`
-              : "Regenerate"}
-          </Button>
         </div>
       </div>
 
       {!v2 ? (
-        <div className="rounded-xl border border-border bg-card p-6">
-          <EmptyState
-            title={`No ${activeKind} brief yet`}
-            description="Tap Regenerate to build your brief from your schedule, weather, tasks, and DSA queue."
-          />
-        </div>
+        !isLoaded || isPending ? (
+          <div className="rounded-xl border border-border bg-card p-6 space-y-3 animate-pulse">
+            <div className="h-4 w-32 bg-muted rounded" />
+            <div className="h-6 w-2/3 bg-muted rounded" />
+            <div className="h-4 w-full bg-muted rounded" />
+          </div>
+        ) : (
+          <div className="rounded-xl border border-border bg-card p-6 space-y-4">
+            <EmptyState
+              title={`No ${activeKind} brief yet`}
+              description="Generate today's brief once from your schedule, weather, tasks, and DSA queue."
+            />
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleGenerateOnce}
+                disabled={isPending}
+                className="min-h-[44px]"
+              >
+                <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+                Generate brief
+              </Button>
+            </div>
+          </div>
+        )
       ) : (
         <div className="space-y-4">
           {/* Hero Headline + Summary */}
@@ -564,33 +656,48 @@ export function BriefView({
                   defaultOpen={DEFAULT_EXPANDED.has(cardId)}
                 >
                   <ul className="divide-y divide-border pt-2">
-                    {v2.travel.map((tr) => (
-                      <li key={tr.eventId} className="py-2.5 space-y-1">
-                        <p className="text-sm font-medium text-foreground">{tr.title}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {tr.dateTimeLabel}
-                          {tr.location ? ` · ${tr.location}` : ""}
-                        </p>
-                        {tr.destinationWeather && (
-                          <p className="text-xs text-foreground">
-                            Destination: {tr.destinationWeather.summary}
-                          </p>
-                        )}
-                        {tr.documents.length > 0 && (
-                          <div className="flex flex-wrap gap-2 pt-1">
-                            {tr.documents.map((doc) => (
+                    {v2.travel.map((tr) => {
+                      const tripId = tr.eventId.startsWith("trip:")
+                        ? tr.eventId.split(":")[1]
+                        : null;
+                      return (
+                        <li key={tr.eventId} className="py-2.5 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-medium text-foreground">{tr.title}</p>
+                            {tripId && (
                               <Link
-                                key={doc.noteId}
-                                href={`/notes/${doc.noteId}`}
-                                className="text-xs text-primary underline min-h-[44px] inline-flex items-center"
+                                href={`/trips/${tripId}`}
+                                className="text-xs text-primary hover:underline min-h-[44px] inline-flex items-center shrink-0"
                               >
-                                Open ticket: {doc.title} (offline pinned)
+                                View trip
                               </Link>
-                            ))}
+                            )}
                           </div>
-                        )}
-                      </li>
-                    ))}
+                          <p className="text-xs text-muted-foreground">
+                            {tr.dateTimeLabel}
+                            {tr.location ? ` · ${tr.location}` : ""}
+                          </p>
+                          {tr.destinationWeather && (
+                            <p className="text-xs text-foreground">
+                              Destination: {tr.destinationWeather.summary}
+                            </p>
+                          )}
+                          {tr.documents.length > 0 && (
+                            <div className="flex flex-wrap gap-2 pt-1">
+                              {tr.documents.map((doc) => (
+                                <Link
+                                  key={doc.noteId}
+                                  href={tripId ? `/trips/${tripId}/ticket` : `/notes/${doc.noteId}`}
+                                  className="text-xs text-primary underline min-h-[44px] inline-flex items-center"
+                                >
+                                  Open ticket: {doc.title} (offline pinned)
+                                </Link>
+                              ))}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </CollapsibleCard>
               );

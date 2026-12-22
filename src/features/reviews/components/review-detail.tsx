@@ -7,10 +7,9 @@ import { ReviewTypeBadge } from "./review-type-badge";
 import { ReviewMetricsDisplay } from "./review-metrics";
 import { ReviewActionsList } from "./review-actions-list";
 import { ReviewExport } from "./review-export";
-import { generateReviewAction } from "../lib/actions";
 import type { ReviewType } from "@prisma/client";
 import type { ReviewSection, ActionItem, ReviewMetrics } from "../lib/types";
-import { ChevronDown, RefreshCw, BarChart3, ListChecks } from "lucide-react";
+import { ChevronDown, BarChart3, ListChecks } from "lucide-react";
 
 function hasAnyMetrics(metrics: ReviewMetrics): boolean {
   return !!(
@@ -48,25 +47,7 @@ export function ReviewDetail({
   actions: ActionItem[];
   metrics: ReviewMetrics;
 }) {
-  const [regenerating, setRegenerating] = useState(false);
-  const [regenerateError, setRegenerateError] = useState<string | null>(null);
   const dateRange = `${format(new Date(periodStart), "MMM d, yyyy")} – ${format(new Date(periodEnd), "MMM d, yyyy")}`;
-
-  async function handleRegenerate() {
-    setRegenerating(true);
-    setRegenerateError(null);
-    const result = await generateReviewAction(type);
-    if (result.ok) {
-      if (result.review.id !== id) {
-        window.location.href = `/reviews/${result.review.id}`;
-      } else {
-        window.location.reload();
-      }
-    } else {
-      setRegenerateError(result.error);
-      setRegenerating(false);
-    }
-  }
 
   const showMetrics = hasAnyMetrics(metrics);
 
@@ -134,20 +115,7 @@ export function ReviewDetail({
       {/* Actions bar */}
       <div className="flex items-center gap-3 pt-6 border-t border-border">
         <ReviewExport reviewId={id} />
-        <button
-          onClick={handleRegenerate}
-          disabled={regenerating}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground border border-border rounded-md transition-colors disabled:opacity-50"
-        >
-          <RefreshCw
-            className={`h-3.5 w-3.5 ${regenerating ? "animate-spin" : ""}`}
-          />
-          {regenerating ? "Regenerating..." : "Regenerate"}
-        </button>
       </div>
-      {regenerateError && (
-        <p className="mt-3 text-xs text-destructive">{regenerateError}</p>
-      )}
     </article>
   );
 }

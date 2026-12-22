@@ -191,7 +191,7 @@ export async function generateReviewAction(type: ReviewType) {
   try {
     const userId = await getCurrentUserId();
     const result = await generateReview(userId, type, getNow(), {
-      replaceExisting: true,
+      replaceExisting: false,
     });
     revalidatePath("/reviews");
     revalidatePath(`/reviews/${result.id}`);

@@ -13,6 +13,12 @@ import {
 } from "react-pdf-highlighter-extended";
 import { TextSelectionFloatingBar } from "./TextSelectionFloatingBar";
 import { toast } from "sonner";
+import {
+  PDFJS_HIGHLIGHTER_WORKER_SRC,
+  preparePdfjsWorkerVersion,
+} from "@/lib/pdf/constants";
+
+const HIGHLIGHTER_PDFJS_VERSION = "4.10.38";
 
 function HighlightContainer({
   onEdit,
@@ -102,7 +108,7 @@ export function DesktopPdfHighlighter({
   viewUrl,
   containerWidth,
   zoom,
-  totalPages,
+  totalPages: _totalPages,
   highlights,
   currentSelection,
   activeColor,
@@ -112,10 +118,15 @@ export function DesktopPdfHighlighter({
   onDeleteAnnotation,
   onEditAnnotation,
 }: DesktopPdfHighlighterProps) {
+  preparePdfjsWorkerVersion(HIGHLIGHTER_PDFJS_VERSION);
+
   return (
     <PdfLoader
       document={viewUrl}
-      workerSrc="/pdfjs/highlighter.worker.min.mjs"
+      workerSrc={PDFJS_HIGHLIGHTER_WORKER_SRC}
+      onError={(err) => {
+        console.error("Failed to load desktop PDF:", err);
+      }}
     >
       {(pdfDocument) => {
         const baseScale = containerWidth > 0 ? (containerWidth - 64) / 612 : 1.2;
@@ -124,12 +135,10 @@ export function DesktopPdfHighlighter({
 
         return (
           <>
-            {pdfDocument.numPages !== totalPages && (
-              <DocumentLoadedHandler
-                pdfDocument={pdfDocument}
-                onLoadSuccess={onLoadSuccess}
-              />
-            )}
+            <DocumentLoadedHandler
+              pdfDocument={pdfDocument}
+              onLoadSuccess={onLoadSuccess}
+            />
             <PdfHighlighter
               pdfDocument={pdfDocument}
               enableAreaSelection={(event) => event.altKey}

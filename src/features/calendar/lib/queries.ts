@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import type { CalendarEvent } from "@/types";
 import { fetchGoogleCalendarEvents, isGoogleCalendarConnected } from "./google-calendar";
+import { syncDetectedTravelFromGoogleEvents } from "@/features/tickets/lib/gcal-travel-sync";
 import { getCurrentUserId } from "@/lib/auth";
 import { ownerWhere } from "@/lib/owner-scoping";
 import { generateOccurrences } from "@/features/attendance/lib/occurrences";
@@ -63,6 +64,9 @@ export async function getCalendarEvents(startDate: Date, endDate: Date) {
   let googleEvents: Awaited<ReturnType<typeof fetchGoogleCalendarEvents>> = [];
   if (googleConnected) {
     googleEvents = await fetchGoogleCalendarEvents(startDate, endDate, userId);
+    if (googleEvents.length > 0) {
+      await syncDetectedTravelFromGoogleEvents(userId, googleEvents, timezone).catch(() => []);
+    }
   }
 
   const calendarEvents: CalendarEvent[] = [];

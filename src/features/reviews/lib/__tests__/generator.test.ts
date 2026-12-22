@@ -158,6 +158,29 @@ describe("Review generator multi-provider failover", () => {
     expect(result.failureReason).toContain("rate limits");
   });
 
+  it("returns existing valid daily review without regenerating", async () => {
+    const existingDaily = {
+      id: "rev-daily-1",
+      userId: "u1",
+      type: "daily" as const,
+      periodStart: new Date("2026-12-08T00:00:00.000Z"),
+      periodEnd: new Date("2026-12-08T23:59:59.999Z"),
+      summary: "Already generated daily brief summary.",
+    };
+    mocks.findFirst.mockResolvedValue(existingDaily);
+
+    const fakeFetch: typeof fetch = vi.fn();
+    const result = await generateReview("u1", "daily", new Date("2026-12-08T08:00:00.000Z"), {
+      fetchFn: fakeFetch,
+    });
+
+    expect(result.id).toBe("rev-daily-1");
+    expect(result.summary).toBe("Already generated daily brief summary.");
+    expect(fakeFetch).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
   it("creates a fallback review when no review exists and all providers fail", async () => {
     mocks.findFirst.mockResolvedValue(null);
     mocks.create.mockImplementation(async ({ data }) => ({

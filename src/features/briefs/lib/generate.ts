@@ -21,21 +21,24 @@ import type {
   BriefEventItem,
   BriefTaskItem,
 } from "./build";
-import type {
-  BriefKindV2,
-  BriefPayloadV2,
-  BriefTravelV2Item,
+import {
+  isBriefPayloadV2,
+  parseStoredBriefPayload,
+  type BriefKindV2,
+  type BriefPayloadV2,
+  type BriefTravelV2Item,
 } from "./payload-v2";
 import { buildBriefPayloadV2, type BriefGoogleEventInput } from "./sections";
 import { narrateBrief, type LlmNarrateFn } from "./narrate";
 import { getBriefUserConfig } from "./settings";
-import { saveDailyBrief } from "./storage";
+import { getDailyBriefByDate, saveDailyBrief } from "./storage";
 import {
   fetchDestinationWeather,
   fetchRichWeather,
   type FetchLike,
 } from "./weather";
 import { selectTravelEventsWithin48Hours } from "./pin-tickets";
+import { syncDetectedTravelFromGoogleEvents } from "@/features/tickets/lib/gcal-travel-sync";
 
 function addDaysDateOnly(dateOnly: string, days: number): string {
   const d = new Date(`${dateOnly}T00:00:00.000Z`);
@@ -191,6 +194,7 @@ export async function generateAndPersistBrief(input: {
   llmCall?: LlmNarrateFn;
   includeAqi?: boolean;
   aiHeadline?: boolean;
+  force?: boolean;
 }): Promise<BriefPayloadV2> {
   const now = input.now ?? getNow();
   const timezone = input.timezone ?? DEFAULT_TIMEZONE;
@@ -199,6 +203,20 @@ export async function generateAndPersistBrief(input: {
   const nowHm = `${String(local.hour).padStart(2, "0")}:${String(local.minute).padStart(2, "0")}`;
   const tomorrowStr = addDaysDateOnly(todayStr, 1);
   const forDate = input.kind === "evening" ? tomorrowStr : todayStr;
+
+  if (!input.force) {
+    const existingRow = await getDailyBriefByDate(
+      input.userId,
+      input.kind,
+      forDate
+    ).catch(() => null);
+    if (existingRow) {
+      const existingPayload = parseStoredBriefPayload(existingRow.payload);
+      if (existingPayload && isBriefPayloadV2(existingPayload)) {
+        return existingPayload;
+      }
+    }
+  }
 
   const [locPref, briefConfig] = await Promise.all([
     prisma.notificationPreference
@@ -344,13 +362,20 @@ export async function generateAndPersistBrief(input: {
 
   let googleEventsForDate: BriefGoogleEventInput[] = [];
   if (gcalConnected) {
-    const rangeStart = new Date(`${forDate}T00:00:00.000Z`);
-    const rangeEnd = new Date(`${addDaysDateOnly(forDate, 1)}T23:59:59.999Z`);
+    const rangeStart = new Date(`${addDaysDateOnly(forDate, -1)}T00:00:00.000Z`);
+    const rangeEnd = new Date(`${addDaysDateOnly(todayStr, 14)}T23:59:59.999Z`);
     const fetchedGcal = await fetchGoogleCalendarEvents(
       rangeStart,
       rangeEnd,
       input.userId
     ).catch(() => []);
+    if (fetchedGcal.length > 0) {
+      await syncDetectedTravelFromGoogleEvents(
+        input.userId,
+        fetchedGcal,
+        timezone
+      ).catch(() => []);
+    }
     googleEventsForDate = fetchedGcal
       .filter((e) => getLocalTimeParts(e.start, timezone).dateOnly === forDate)
       .map((e) => ({
@@ -425,6 +450,51 @@ export async function generateAndPersistBrief(input: {
     now,
     formatTravelLabel
   );
+  const existingTravelEventIds = new Set(travelBase.map((t) => t.eventId));
+  const cutoffMs = now.getTime() + 48 * 60 * 60 * 1000;
+  const upcomingSegments =
+    typeof prisma.tripSegment?.findMany === "function"
+      ? await prisma.tripSegment
+          .findMany({
+            where: {
+              userId: input.userId,
+              trip: { status: "active" },
+              departAt: { gte: now, lte: new Date(cutoffMs) },
+            },
+            include: {
+              trip: {
+                select: {
+                  id: true,
+                  title: true,
+                  files: {
+                    where: { status: "attached" },
+                    select: { id: true, fileName: true },
+                    take: 1,
+                  },
+                },
+              },
+            },
+            orderBy: { departAt: "asc" },
+          })
+          .catch(() => [])
+      : [];
+
+  for (const seg of upcomingSegments) {
+    if (seg.calendarEventId && existingTravelEventIds.has(seg.calendarEventId)) {
+      continue;
+    }
+    travelBase.push({
+      eventId: `trip:${seg.trip.id}:${seg.id}`,
+      title: seg.trip.title,
+      dateTimeLabel: formatTravelLabel(seg.departAt),
+      location: seg.destCity || seg.originCity || null,
+      documents: seg.trip.files.map((f) => ({
+        noteId: f.id,
+        title: f.fileName || "Ticket",
+        offlineUrl: `/api/tickets/${f.id}/file`,
+      })),
+    });
+  }
   const travelV2: BriefTravelV2Item[] = await Promise.all(
     travelBase.map(async (tr) => {
       const travelDate = tr.dateTimeLabel.slice(0, 10);

@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUserId, UnauthorizedError } from "@/lib/auth";
+import { getUserTimezone } from "@/lib/timezone-server";
 import {
   fetchGoogleCalendarEvents,
   isGoogleCalendarConnected,
 } from "@/features/calendar/lib/google-calendar";
+import { syncDetectedTravelFromGoogleEvents } from "@/features/tickets/lib/gcal-travel-sync";
 
 /**
  * API endpoint for Google Calendar background sync.
@@ -26,7 +28,14 @@ export async function GET(request: NextRequest) {
     }
 
     // Fetch fresh events from Google Calendar
-    const events = await fetchGoogleCalendarEvents(startDate, endDate, userId);
+    const [events, timezone] = await Promise.all([
+      fetchGoogleCalendarEvents(startDate, endDate, userId),
+      getUserTimezone(userId),
+    ]);
+
+    if (events.length > 0) {
+      await syncDetectedTravelFromGoogleEvents(userId, events, timezone).catch(() => []);
+    }
 
     return NextResponse.json({
       events: events.map((e) => ({

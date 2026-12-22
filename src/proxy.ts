@@ -141,11 +141,12 @@ export const config = {
      * - manifest.json / manifest.webmanifest
      * - icons/*
      * - offline.html / offline
+     * - pdfjs/* (PDF.js workers, cmaps, standard fonts)
      * - /api/health
      * - /api/cron/*
      * - /api/notifications/trigger
      * - /api/widget/*
      */
-    "/((?!_next/static|_next/image|favicon\\.ico|sw\\.js|manifest|icons|offline|api/health$|api/cron/|api/notifications/trigger$|api/widget/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico|sw\\.js|manifest|icons|offline|pdfjs/|api/health$|api/cron/|api/notifications/trigger$|api/widget/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

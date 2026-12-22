@@ -4,6 +4,11 @@ import { DEFAULT_TIMEZONE } from "@/lib/timezone";
 import { currentSemesterWhere } from "@/features/semesters/lib/current";
 import { generateOccurrences, type OccurrenceCalendarEntry } from "@/features/attendance/lib/occurrences";
 import { generateAndPersistBrief } from "@/features/briefs/lib/generate";
+import { getDailyBriefByDate } from "@/features/briefs/lib/storage";
+import {
+  isBriefPayloadV2,
+  parseStoredBriefPayload,
+} from "@/features/briefs/lib/payload-v2";
 import {
   buildDedupKey,
   dispatchNotifications,
@@ -618,6 +623,12 @@ function trimPushBody(text: string): string {
   return `${cleaned.slice(0, PUSH_BODY_MAX_LEN - 1)}…`;
 }
 
+function addDaysDateOnly(dateOnly: string, days: number): string {
+  const d = new Date(`${dateOnly}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 async function generateBriefCandidateForKind(
   userId: string,
   now: Date,
@@ -658,6 +669,29 @@ async function generateBriefCandidateForKind(
     return [];
   }
 
+  const type: NotificationType =
+    kind === "morning"
+      ? "morning_brief"
+      : kind === "midday"
+      ? "midday_brief"
+      : "evening_brief";
+  const dedupKey = buildDedupKey(type, "daily", local.dateOnly);
+
+  if (!options?.force && typeof prisma.sentNotification?.findFirst === "function") {
+    const alreadySent = await prisma.sentNotification
+      .findFirst({
+        where: {
+          userId,
+          OR: [{ dedupKey: { in: [dedupKey] } }, { tag: { in: [dedupKey] } }],
+        },
+        select: { id: true },
+      })
+      .catch(() => null);
+    if (alreadySent) {
+      return [];
+    }
+  }
+
   const defaultTitle =
     kind === "morning"
       ? "Morning Brief"
@@ -673,13 +707,33 @@ async function generateBriefCandidateForKind(
 
   let title = defaultTitle;
   let body = defaultBody;
+  const forDate =
+    kind === "evening" ? addDaysDateOnly(local.dateOnly, 1) : local.dateOnly;
+
   try {
-    const payload = await generateAndPersistBrief({
-      userId,
-      kind,
-      now,
-      timezone,
-    });
+    let payload = null;
+    if (!options?.force && typeof prisma.dailyBrief?.findUnique === "function") {
+      const existing = await getDailyBriefByDate(userId, kind, forDate).catch(
+        () => null
+      );
+      if (existing) {
+        const parsed = parseStoredBriefPayload(existing.payload);
+        if (parsed && isBriefPayloadV2(parsed)) {
+          payload = parsed;
+        }
+      }
+    }
+
+    if (!payload) {
+      payload = await generateAndPersistBrief({
+        userId,
+        kind,
+        now,
+        timezone,
+        force: options?.force,
+      });
+    }
+
     if (payload.headline?.text) {
       title = payload.headline.text.slice(0, 90);
     }
@@ -688,13 +742,6 @@ async function generateBriefCandidateForKind(
     // Fallback when brief dependencies are not mocked
   }
 
-  const type: NotificationType =
-    kind === "morning"
-      ? "morning_brief"
-      : kind === "midday"
-      ? "midday_brief"
-      : "evening_brief";
-
   return [
     {
       userId,
@@ -702,7 +749,7 @@ async function generateBriefCandidateForKind(
       entityId: "daily",
       occurrenceDate: local.dateOnly,
       scheduledFor: now,
-      dedupKey: buildDedupKey(type, "daily", local.dateOnly),
+      dedupKey,
       title,
       body,
       url: "/brief",

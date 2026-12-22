@@ -11,7 +11,7 @@
  * so API responses don't need to be cached in the service worker.
  */
 
-const APP_SHELL_CACHE = "app-shell-v3";
+const APP_SHELL_CACHE = "app-shell-v4";
 const PINNED_DOCUMENTS_CACHE = "pinned-documents-v1";
 
 // App shell files to cache (navigation routes matching src/app/**/page.tsx)
@@ -34,7 +34,11 @@ const APP_SHELL_FILES = [
   "/settings",
 ];
 
-const STATIC_PRECACHE_FILES = ["/offline.html", "/pdfjs/pdf.worker.min.mjs"];
+const STATIC_PRECACHE_FILES = [
+  "/offline.html",
+  "/pdfjs/pdf.worker.min.mjs",
+  "/pdfjs/highlighter.worker.min.mjs",
+];
 
 // Install event — cache app shell robustly (individual try/catch so one bad URL never aborts installation)
 self.addEventListener("install", (event) => {

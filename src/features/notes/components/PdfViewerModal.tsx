@@ -2,18 +2,19 @@
 
 import { useState, useCallback, useRef, useEffect, type TouchEvent as ReactTouchEvent } from "react";
 import dynamic from "next/dynamic";
-import { Document, Page } from "react-pdf";
 import type { PdfSelection } from "react-pdf-highlighter-extended";
 
 import { useHideMobileNav } from "@/lib/ui/fullscreen-flow";
-import "react-pdf/dist/Page/AnnotationLayer.css";
-import "react-pdf/dist/Page/TextLayer.css";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { PdfViewerToolbar } from "./PdfViewerToolbar";
 import { PdfBottomBar } from "./PdfBottomBar";
 import { AnnotationToolbar } from "./AnnotationToolbar";
-import { MobilePdfViewer } from "./MobilePdfViewer";
-import { configurePdfWorker } from "@/lib/pdf/setup";
+import { PdfCanvasThumbnail } from "./PdfCanvasThumbnail";
+
+const MobilePdfViewer = dynamic(
+  () => import("./MobilePdfViewer").then((m) => m.MobilePdfViewer),
+  { ssr: false }
+);
 
 const DesktopPdfHighlighter = dynamic(
   () => import("./DesktopPdfHighlighter").then((m) => m.DesktopPdfHighlighter),
@@ -101,10 +102,6 @@ export function PdfViewerModal({
       setLocalAnnotations(annotations);
     }
   }, [open, annotations]);
-
-  useEffect(() => {
-    configurePdfWorker();
-  }, []);
 
   const fileId = attachmentId || noteId;
 
@@ -381,20 +378,26 @@ export function PdfViewerModal({
                    <span className="text-xs font-medium text-muted-foreground">Pages ({totalPages})</span>
                  </div>
                  <div className="flex-1 overflow-y-auto p-2" style={{ scrollbarWidth: "thin" }}>
-                   {viewUrl && (
-                     <Document file={viewUrl} onLoadSuccess={(p) => handleDocumentLoadSuccess(p)}>
-                       {Array.from({ length: totalPages }, (_, i) => i + 1).map((num) => (
-                         <div 
-                            key={num} 
-                            onClick={() => handlePageChange(num)}
-                            className={cn("mb-2 p-1 border-2 rounded cursor-pointer", num === currentPage ? "border-primary" : "border-transparent hover:border-border")}
-                         >
-                            <Page pageNumber={num} width={150} renderAnnotationLayer={false} renderTextLayer={false} />
-                            <div className="text-center text-[10px] mt-1">{num}</div>
-                         </div>
-                       ))}
-                     </Document>
-                   )}
+                   {pdfDocument &&
+                     Array.from({ length: totalPages }, (_, i) => i + 1).map((num) => (
+                       <div
+                         key={num}
+                         onClick={() => handlePageChange(num)}
+                         className={cn(
+                           "mb-2 p-1 border-2 rounded cursor-pointer",
+                           num === currentPage
+                             ? "border-primary"
+                             : "border-transparent hover:border-border"
+                         )}
+                       >
+                         <PdfCanvasThumbnail
+                           pdfDocument={pdfDocument}
+                           pageNumber={num}
+                           width={150}
+                         />
+                         <div className="text-center text-[10px] mt-1">{num}</div>
+                       </div>
+                     ))}
                  </div>
              </div>
           )}

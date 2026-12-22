@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import {
   BarChart3,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   Flame,
   Sparkles,
@@ -30,6 +32,12 @@ import type {
 import { PartnerAvatar } from "./partner-avatar";
 import { SketchCharacter, resolveSketchKey } from "./sketch-illustrations";
 import { WeeklyFocusHoursCard } from "@/features/focus/components/weekly-focus-hours-card";
+import { MonthlyActivityHeatmap } from "@/components/shared/monthly-activity-heatmap";
+import {
+  formatHeatmapDateLabel,
+  formatMonthHeading,
+  shiftMonthKey,
+} from "@/lib/activity-heatmap";
 
 interface PartnerStatsViewProps {
   activeProfile: PartnerProfileSummary;
@@ -48,21 +56,21 @@ interface PartnerStatsViewProps {
 }
 
 // Warm dual-tone shades of espresso, caramel & latte for GitHub-style heatmaps
-const HEATMAP_STEPS_PRIMARY = [
+const HEATMAP_STEPS_PRIMARY: readonly [string, string, string, string, string] = [
   "rgba(120,101,89,0.16)",
   "#E5D8C8",
   "#C7A889",
   "#8C5E3C",
   "#432E22",
 ];
-const HEATMAP_STEPS_PARTNER = [
+const HEATMAP_STEPS_PARTNER: readonly [string, string, string, string, string] = [
   "rgba(120,101,89,0.16)",
   "#EBD6C9",
   "#D49F7E",
   "#A96444",
   "#6B3721",
 ];
-const HEATMAP_STEPS_DUO = [
+const HEATMAP_STEPS_DUO: readonly [string, string, string, string, string] = [
   "rgba(120,101,89,0.16)",
   "#E5D8C8",
   "#B58E6D",
@@ -70,12 +78,21 @@ const HEATMAP_STEPS_DUO = [
   "#3B261B",
 ];
 
-function pickBucketColor(count: number, palette: string[]): string {
-  if (count <= 0) return palette[0];
-  if (count === 1) return palette[1];
-  if (count <= 3) return palette[2];
-  if (count <= 5) return palette[3];
-  return palette[4];
+function formatBreakdownLine(b: {
+  todos: number;
+  routines: number;
+  habits: number;
+  focusMinutes: number;
+  dsa?: number;
+}): string {
+  const dsaCount = b.dsa ?? 0;
+  const parts = [
+    `${b.todos} To-Dos`,
+    `${b.routines + b.habits} Habits`,
+    `${b.focusMinutes}m focus`,
+  ];
+  if (dsaCount > 0) parts.push(`${dsaCount} DSA`);
+  return parts.join(" · ");
 }
 
 function GoalRing({
@@ -133,74 +150,6 @@ function GoalRing({
   );
 }
 
-/**
- * Responsive GitHub-style 90-day contribution grid:
- * stretches to fill container width cleanly and scrolls horizontally on narrow screens.
- */
-function HeatmapGrid({
-  days,
-  activityMap,
-  palette,
-  selectedDay,
-  onSelectDay,
-}: {
-  days: string[];
-  activityMap: Record<string, number>;
-  palette: string[];
-  selectedDay: string | null;
-  onSelectDay: (day: string) => void;
-}) {
-  const weeks = useMemo(() => {
-    const res: string[][] = [];
-    let current: string[] = [];
-    for (const ds of days) {
-      const [y, m, d] = ds.split("-").map(Number);
-      const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-      if (dow === 0 && current.length > 0) {
-        res.push(current);
-        current = [];
-      }
-      current.push(ds);
-    }
-    if (current.length > 0) res.push(current);
-    return res;
-  }, [days]);
-
-  return (
-    <div className="w-full overflow-x-auto pb-1.5">
-      <div
-        className="grid gap-1 w-full min-w-[280px]"
-        style={{
-          gridTemplateColumns: `repeat(${weeks.length}, minmax(14px, 1fr))`,
-        }}
-      >
-        {weeks.map((week, wi) => (
-          <div key={wi} className="flex flex-col gap-1">
-            {week.map((ds) => {
-              const count = activityMap[ds] ?? 0;
-              const isSelected = selectedDay === ds;
-              return (
-                <button
-                  key={ds}
-                  type="button"
-                  onClick={() => onSelectDay(ds)}
-                  aria-label={`${ds}: ${count} activity`}
-                  title={`${ds}: ${count}`}
-                  className={cn(
-                    "aspect-square w-full rounded-[4px] transition-transform touch-manipulation",
-                    isSelected && "ring-2 ring-[#432E22] dark:ring-[#FAF8F4] scale-110 z-10"
-                  )}
-                  style={{ backgroundColor: pickBucketColor(count, palette) }}
-                />
-              );
-            })}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function PartnerStatsView({
   activeProfile,
   otherProfile,
@@ -213,15 +162,27 @@ export function PartnerStatsView({
   onOpenSettings,
   onCheer,
 }: PartnerStatsViewProps) {
+  const myTodayStr = getTodayInTimezone(activeProfile.timezone);
+  const partnerTodayStr = getTodayInTimezone(otherProfile.timezone);
+  const currentMonthKey = myTodayStr.slice(0, 7);
+  const earliestMonthKey = shiftMonthKey(currentMonthKey, -5);
   const [range, setRange] = useState<"today" | "7d" | "30d">("today");
   const [heatmapMode, setHeatmapMode] = useState<"split" | "duo">("split");
+  const [heatmapMonthKey, setHeatmapMonthKey] = useState<string>(currentMonthKey);
   const [heatmapCategory, setHeatmapCategory] = useState<HeatmapCategoryFilter>("all");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [weeklyFocusScope, setWeeklyFocusScope] = useState<"mine" | "partner" | "both">("mine");
   const [cheered, setCheered] = useState(false);
 
-  const myTodayStr = getTodayInTimezone(activeProfile.timezone);
-  const partnerTodayStr = getTodayInTimezone(otherProfile.timezone);
+  const canGoPrevMonth = heatmapMonthKey > earliestMonthKey;
+  const canGoNextMonth = heatmapMonthKey < currentMonthKey;
+
+  const shiftHeatmapMonth = (delta: number) => {
+    const nextKey = shiftMonthKey(heatmapMonthKey, delta);
+    if (nextKey < earliestMonthKey || nextKey > currentMonthKey) return;
+    setHeatmapMonthKey(nextKey);
+    setSelectedDay(nextKey === currentMonthKey ? myTodayStr : `${nextKey}-01`);
+  };
   const partnerSlot: "primary" | "partner" =
     activeProfile.slot === "primary" ? "partner" : "primary";
 
@@ -281,11 +242,21 @@ export function PartnerStatsView({
     [partnerTodayStr, otherProfile.timezone, partnerTasks, partnerRoutines, completionsByRoutine, partnerFocus]
   );
 
+  const myDsaActivity = useMemo(
+    () => dsaActivity.filter((a) => a.ownerSlot === activeProfile.slot),
+    [dsaActivity, activeProfile.slot]
+  );
+  const partnerDsaActivity = useMemo(
+    () => dsaActivity.filter((a) => a.ownerSlot === partnerSlot),
+    [dsaActivity, partnerSlot]
+  );
+
   const heatmaps = useMemo(
     () =>
       computePartnerHeatmaps({
         todayStr: myTodayStr,
-        windowDays: 91,
+        partnerTodayStr,
+        windowDays: 185,
         myTimezone: activeProfile.timezone,
         partnerTimezone: otherProfile.timezone,
         category: heatmapCategory,
@@ -296,9 +267,12 @@ export function PartnerStatsView({
         completions: routineCompletions,
         myFocusSessions: myFocus,
         partnerFocusSessions: partnerFocus,
+        myDsaActivity,
+        partnerDsaActivity,
       }),
     [
       myTodayStr,
+      partnerTodayStr,
       activeProfile.timezone,
       otherProfile.timezone,
       heatmapCategory,
@@ -309,6 +283,8 @@ export function PartnerStatsView({
       routineCompletions,
       myFocus,
       partnerFocus,
+      myDsaActivity,
+      partnerDsaActivity,
     ]
   );
 
@@ -360,14 +336,6 @@ export function PartnerStatsView({
     const peak = Math.max(1, ...days.map((d) => Math.max(d.myCount, d.partnerCount)));
     return { days, peak };
   }, [heatmaps, myTodayStr]);
-
-  const heatmapDays = useMemo(() => {
-    const list: string[] = [];
-    for (let i = 90; i >= 0; i--) {
-      list.push(addDaysToDateStr(myTodayStr, -i));
-    }
-    return list;
-  }, [myTodayStr]);
 
   // HabitBox-style visual breakdown per habit (last 28 days grid in shades of brown)
   const habitBoxDays = useMemo(() => {
@@ -579,8 +547,9 @@ export function PartnerStatsView({
 
         <div className="grid grid-cols-7 gap-2 items-end h-28 pt-2">
           {weeklyRhythm.days.map((d) => {
-            const myH = Math.max(12, Math.round((d.myCount / weeklyRhythm.peak) * 100));
-            const partH = Math.max(12, Math.round((d.partnerCount / weeklyRhythm.peak) * 100));
+            const myH = d.myCount > 0 ? Math.max(10, Math.round((d.myCount / weeklyRhythm.peak) * 100)) : 0;
+            const partH =
+              d.partnerCount > 0 ? Math.max(10, Math.round((d.partnerCount / weeklyRhythm.peak) * 100)) : 0;
             return (
               <div key={d.ds} className="flex flex-col items-center gap-1.5 h-full justify-end">
                 <div className="flex items-end gap-1 flex-1 w-full justify-center">
@@ -647,7 +616,7 @@ export function PartnerStatsView({
                     <div className="grid grid-cols-14 gap-1 items-end h-12 pt-1">
                       {habitBoxDays.slice(-14).map((ds) => {
                         const val = compMap.get(ds) ?? 0;
-                        const pct = Math.max(14, Math.min(100, Math.round((val / target) * 100)));
+                        const pct = val > 0 ? Math.max(12, Math.min(100, Math.round((val / target) * 100))) : 0;
                         return (
                           <div
                             key={ds}
@@ -889,37 +858,74 @@ export function PartnerStatsView({
         </section>
       </div>
 
-      {/* GitHub-Style Contribution Heatmaps (Responsive Side-by-Side + Horizontal Scroll) */}
-      <section className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 sm:p-5 space-y-4 overflow-hidden">
+      {/* Calendar-Month Activity Heatmaps (28–31 days, true 1:1 squares, zero overflow) */}
+      <section className="rounded-3xl bg-[#EFEAE1] dark:bg-[#271E19] p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold partner-serif">
-              Activity Heatmap (90 Days)
+              {formatMonthHeading(heatmapMonthKey)}
             </h3>
             <p className="text-[11px] font-medium text-muted-foreground">
-              {heatmaps.daysTogether} days active together · Tap any square to inspect
+              {partnerConnected
+                ? "Monthly activity · Today is outlined · Tap any day to compare"
+                : "Monthly activity · Today is outlined · Tap any day to inspect"}
             </p>
           </div>
 
-          <div className="flex p-1 rounded-full bg-[#FAF8F4] dark:bg-[#1B1410]">
-            {[
-              { id: "split" as const, label: "Side-by-Side" },
-              { id: "duo" as const, label: "Combined Duo" },
-            ].map((m) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex items-center gap-0.5 rounded-full bg-[#FAF8F4] dark:bg-[#1B1410] p-0.5">
               <button
-                key={m.id}
                 type="button"
-                onClick={() => setHeatmapMode(m.id)}
-                className={cn(
-                  "rounded-full px-3 py-1 text-[11px] font-bold transition-all",
-                  heatmapMode === m.id
-                    ? "bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16] shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
+                disabled={!canGoPrevMonth}
+                onClick={() => shiftHeatmapMonth(-1)}
+                aria-label="Previous month"
+                className="h-7 w-7 rounded-full flex items-center justify-center text-foreground hover:bg-[#EFEAE1] dark:hover:bg-[#2F251F] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
               >
-                {m.label}
+                <ChevronLeft className="h-4 w-4" />
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setHeatmapMonthKey(currentMonthKey);
+                  setSelectedDay(myTodayStr);
+                }}
+                className="px-2.5 py-1 text-[11px] font-bold text-foreground hover:opacity-80 transition-opacity"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                disabled={!canGoNextMonth}
+                onClick={() => shiftHeatmapMonth(1)}
+                aria-label="Next month"
+                className="h-7 w-7 rounded-full flex items-center justify-center text-foreground hover:bg-[#EFEAE1] dark:hover:bg-[#2F251F] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            {partnerConnected && (
+              <div className="flex p-0.5 rounded-full bg-[#FAF8F4] dark:bg-[#1B1410]">
+                {[
+                  { id: "split" as const, label: "Side-by-Side" },
+                  { id: "duo" as const, label: "Combined Duo" },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setHeatmapMode(m.id)}
+                    className={cn(
+                      "rounded-full px-3 py-1 text-[11px] font-bold transition-all",
+                      heatmapMode === m.id
+                        ? "bg-[#432E22] text-[#FAF8F4] dark:bg-[#E7DDD0] dark:text-[#231B16] shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -931,6 +937,7 @@ export function PartnerStatsView({
             { id: "routines" as const, label: "Routines" },
             { id: "habits" as const, label: "Habits" },
             { id: "focus" as const, label: "Focus" },
+            ...(dsaActivity.length > 0 ? [{ id: "dsa" as const, label: "DSA" }] : []),
           ].map((cat) => (
             <button
               key={cat.id}
@@ -948,9 +955,14 @@ export function PartnerStatsView({
           ))}
         </div>
 
-        {heatmapMode === "split" ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 space-y-2 min-w-0">
+        {!partnerConnected || heatmapMode === "split" ? (
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-4",
+              partnerConnected && "md:grid-cols-2"
+            )}
+          >
+            <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 space-y-2.5 min-w-0">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold flex items-center gap-1.5">
                   <PartnerAvatar
@@ -961,81 +973,133 @@ export function PartnerStatsView({
                   />
                   {activeProfile.displayName}
                 </span>
-                <span className="text-[11px] font-semibold text-muted-foreground">
+                <span className="text-[11px] font-semibold text-muted-foreground tabular-nums">
                   {heatmaps.mine.currentStreak}d streak
                 </span>
               </div>
-              <HeatmapGrid
-                days={heatmapDays}
+              <MonthlyActivityHeatmap
+                monthKey={heatmapMonthKey}
+                todayStr={myTodayStr}
                 activityMap={heatmaps.mine.activityMap}
                 palette={
                   activeProfile.slot === "primary"
                     ? HEATMAP_STEPS_PRIMARY
                     : HEATMAP_STEPS_PARTNER
                 }
+                thresholds={[1, 2, 4, 6]}
+                weekStartsOn={1}
                 selectedDay={inspectedDay}
-                onSelectDay={setSelectedDay}
+                onSelectDay={(ds) => setSelectedDay(ds)}
+                showLegend
+                formatAriaLabel={(cell) => {
+                  const b = heatmaps.mine.breakdown[cell.dateStr];
+                  return `${activeProfile.displayName} — ${formatHeatmapDateLabel(cell.dateStr)}: ${
+                    cell.isFuture
+                      ? "Upcoming"
+                      : cell.value === 0 || !b
+                        ? "No activity"
+                        : formatBreakdownLine(b)
+                  }`;
+                }}
               />
             </div>
 
-            <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 space-y-2 min-w-0">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold flex items-center gap-1.5">
-                  <PartnerAvatar
-                    name={otherProfile.displayName}
-                    avatarUrl={otherProfile.avatarUrl}
-                    color={otherProfile.identityColor}
-                    size="xs"
-                  />
-                  {otherProfile.displayName}
-                </span>
-                <span className="text-[11px] font-semibold text-muted-foreground">
-                  {heatmaps.partner.currentStreak}d streak
-                </span>
+            {partnerConnected && (
+              <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 space-y-2.5 min-w-0">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold flex items-center gap-1.5">
+                    <PartnerAvatar
+                      name={otherProfile.displayName}
+                      avatarUrl={otherProfile.avatarUrl}
+                      color={otherProfile.identityColor}
+                      size="xs"
+                    />
+                    {otherProfile.displayName}
+                  </span>
+                  <span className="text-[11px] font-semibold text-muted-foreground tabular-nums">
+                    {heatmaps.partner.currentStreak}d streak
+                  </span>
+                </div>
+                <MonthlyActivityHeatmap
+                  monthKey={heatmapMonthKey}
+                  todayStr={partnerTodayStr}
+                  activityMap={heatmaps.partner.activityMap}
+                  palette={
+                    partnerSlot === "partner"
+                      ? HEATMAP_STEPS_PARTNER
+                      : HEATMAP_STEPS_PRIMARY
+                  }
+                  thresholds={[1, 2, 4, 6]}
+                  weekStartsOn={1}
+                  selectedDay={inspectedDay}
+                  onSelectDay={(ds) => setSelectedDay(ds)}
+                  showLegend
+                  formatAriaLabel={(cell) => {
+                    const b = heatmaps.partner.breakdown[cell.dateStr];
+                    return `${otherProfile.displayName} — ${formatHeatmapDateLabel(cell.dateStr)}: ${
+                      cell.isFuture
+                        ? "Upcoming"
+                        : cell.value === 0 || !b
+                          ? "No activity"
+                          : formatBreakdownLine(b)
+                    }`;
+                  }}
+                />
               </div>
-              <HeatmapGrid
-                days={heatmapDays}
-                activityMap={heatmaps.partner.activityMap}
-                palette={
-                  partnerSlot === "partner"
-                    ? HEATMAP_STEPS_PARTNER
-                    : HEATMAP_STEPS_PRIMARY
-                }
-                selectedDay={inspectedDay}
-                onSelectDay={setSelectedDay}
-              />
-            </div>
+            )}
           </div>
         ) : (
-          <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 space-y-2 min-w-0">
-            <HeatmapGrid
-              days={heatmapDays}
+          <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 space-y-2.5 max-w-md mx-auto">
+            <MonthlyActivityHeatmap
+              monthKey={heatmapMonthKey}
+              todayStr={myTodayStr}
               activityMap={heatmaps.duoMap}
               palette={HEATMAP_STEPS_DUO}
+              thresholds={[1, 2, 3, 4]}
+              weekStartsOn={1}
+              isStreakDay={(v) => v >= 2}
               selectedDay={inspectedDay}
-              onSelectDay={setSelectedDay}
+              onSelectDay={(ds) => setSelectedDay(ds)}
+              showLegend
+              formatAriaLabel={(cell) => {
+                if (cell.isFuture) return `${formatHeatmapDateLabel(cell.dateStr)}: Upcoming`;
+                const m = heatmaps.mine.activityMap[cell.dateStr] ?? 0;
+                const p = heatmaps.partner.activityMap[cell.dateStr] ?? 0;
+                const status =
+                  m > 0 && p > 0
+                    ? "Both active"
+                    : m > 0
+                      ? `${activeProfile.displayName} active`
+                      : p > 0
+                        ? `${otherProfile.displayName} active`
+                        : "No activity";
+                return `${formatHeatmapDateLabel(cell.dateStr)}: ${status}`;
+              }}
+              legendFooter={
+                <span>
+                  Light: One · Deep: Both · Duo: {heatmaps.duoStreak}d
+                </span>
+              }
             />
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-muted-foreground">
-              <span>Light: One active · Deep Espresso: Both active</span>
-              <span>Duo Streak: {heatmaps.duoStreak}d</span>
-            </div>
           </div>
         )}
 
         {/* Tap-to-inspect Day Comparison Box */}
         <div className="rounded-2xl bg-[#FAF8F4] dark:bg-[#2F251F] p-3.5 text-xs space-y-1.5">
-          <p className="font-bold partner-serif text-foreground">{inspectedDay}</p>
+          <p className="font-bold partner-serif text-foreground">
+            {formatHeatmapDateLabel(inspectedDay)}
+          </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-muted-foreground">
             <div>
               <span className="font-bold text-foreground">{activeProfile.displayName}:</span>{" "}
-              {myDayBreak.todos} To-Dos · {myDayBreak.routines + myDayBreak.habits} Habits ·{" "}
-              {myDayBreak.focusMinutes}m focus
+              {formatBreakdownLine(myDayBreak)}
             </div>
-            <div>
-              <span className="font-bold text-foreground">{otherProfile.displayName}:</span>{" "}
-              {partnerDayBreak.todos} To-Dos · {partnerDayBreak.routines + partnerDayBreak.habits} Habits ·{" "}
-              {partnerDayBreak.focusMinutes}m focus
-            </div>
+            {partnerConnected && (
+              <div>
+                <span className="font-bold text-foreground">{otherProfile.displayName}:</span>{" "}
+                {formatBreakdownLine(partnerDayBreak)}
+              </div>
+            )}
           </div>
         </div>
       </section>

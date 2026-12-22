@@ -28,7 +28,8 @@ export async function generateWidgetTokenAction(): Promise<{
 export async function revokeWidgetTokenAction(): Promise<{
   success: boolean;
 }> {
-  const result = await revokeWidgetToken();
+  const userId = await getCurrentUserId();
+  const result = await revokeWidgetToken(userId);
   revalidatePath("/settings");
   return result;
 }
@@ -37,5 +38,6 @@ export async function getWidgetTokenStatus(): Promise<{
   exists: boolean;
   lastUsedAt: Date | null;
 }> {
-  return getActiveWidgetTokenInfo();
+  const userId = await getCurrentUserId();
+  return getActiveWidgetTokenInfo(userId);
 }

@@ -210,6 +210,7 @@ export async function computeActivityStreak(
           where: {
             userId,
             status: "completed",
+            durationSeconds: { gte: 60 },
             localDate: { gte: sinceDateOnly },
           },
           select: { localDate: true },

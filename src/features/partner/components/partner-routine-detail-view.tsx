@@ -415,12 +415,13 @@ export function PartnerRoutineDetailView({
                         <button
                           key={day.dateStr}
                           type="button"
+                          data-compact="true"
                           onClick={() => setSelectedDay(day.dateStr)}
                           aria-label={`${day.dateStr}: ${day.value}/${day.target}`}
                           title={`${day.dateStr}: ${day.value}/${day.target}`}
                           className={cn(
-                            "aspect-square w-full rounded-[4px] transition-transform touch-manipulation",
-                            isSel && "ring-2 ring-[#432E22] dark:ring-[#FAF8F4] scale-110 z-10"
+                            "aspect-square w-full min-h-0 min-w-0 p-0 rounded-[4px] touch-manipulation",
+                            isSel && "ring-2 ring-inset ring-[#432E22] dark:ring-[#FAF8F4]"
                           )}
                           style={{ backgroundColor: pickDayColor(day.value, day.target) }}
                         />

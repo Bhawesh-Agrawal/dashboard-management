@@ -463,4 +463,97 @@ describe("Partner pure analytics & GitHub heatmap math", () => {
     expect(heatmaps.duoStreak).toBe(0);
     expect(heatmaps.daysTogether).toBe(0);
   });
+
+  it("ignores sub-minute focus sessions, counts tasks only by completedAt, and includes DSA activity", () => {
+    const subMinuteSession: PartnerFocusSessionItem = {
+      id: "fs-short",
+      userId: "u-partner",
+      profileId: "p-partner",
+      ownerSlot: "partner",
+      mode: "pomodoro",
+      targetType: "general",
+      status: "completed",
+      title: "Accidental tap",
+      notes: null,
+      focusRating: null,
+      taskId: null,
+      routineId: null,
+      plannedMinutes: 25,
+      pomodoroWorkMin: 25,
+      pomodoroBreakMin: 5,
+      completedCycles: 0,
+      startedAt: "2026-12-16T09:00:00.000Z",
+      pausedAt: null,
+      pausedSeconds: 0,
+      endedAt: "2026-12-16T09:00:15.000Z",
+      durationSeconds: 15,
+      localDate: "2026-12-16",
+      shareWithPartner: true,
+      updatedAt: "2026-12-16T09:00:15.000Z",
+    };
+
+    const taskCompletedEarlier: PartnerTaskItem = {
+      id: "t-old-done",
+      userId: "u-partner",
+      profileId: "p-partner",
+      ownerSlot: "partner",
+      title: "Due today but done 3 days ago",
+      notes: null,
+      dueDate: "2026-12-16T00:00:00.000Z",
+      scheduledStart: null,
+      scheduledEnd: null,
+      priority: 2,
+      status: "done",
+      completedAt: "2026-12-13T10:00:00.000Z",
+      estimatedDuration: null,
+      shareWithPartner: true,
+      focusedMinutes: 0,
+      createdAt: "2026-12-12T10:00:00.000Z",
+      updatedAt: "2026-12-13T10:00:00.000Z",
+    };
+
+    const summary = computePersonDailySummary({
+      dateStr: "2026-12-16",
+      timezone: "UTC",
+      tasks: [taskCompletedEarlier],
+      routines: [],
+      completionsByRoutine: new Map(),
+      focusSessions: [subMinuteSession],
+    });
+    expect(summary.todosDone).toBe(0);
+
+    const heatmaps = computePartnerHeatmaps({
+      todayStr: "2026-12-16",
+      windowDays: 7,
+      myTimezone: "UTC",
+      partnerTimezone: "UTC",
+      category: "all",
+      myTasks: [],
+      partnerTasks: [taskCompletedEarlier],
+      myRoutines: [],
+      partnerRoutines: [],
+      completions: [],
+      myFocusSessions: [],
+      partnerFocusSessions: [subMinuteSession],
+      myDsaActivity: [
+        {
+          id: "dsa-1",
+          userId: "u-1",
+          ownerSlot: "primary",
+          problemTitle: "Two Sum",
+          difficulty: "easy",
+          classification: "solved_clean",
+          timeSpentMin: 15,
+          attemptDate: "2026-12-16",
+          attemptedAt: "2026-12-16T10:00:00.000Z",
+          isRevision: false,
+        },
+      ],
+    });
+
+    expect(heatmaps.partner.activityMap["2026-12-16"]).toBeUndefined();
+    expect(heatmaps.partner.activityMap["2026-12-13"]).toBe(1);
+    expect(heatmaps.mine.activityMap["2026-12-16"]).toBe(1);
+    expect(heatmaps.mine.breakdown["2026-12-16"]?.dsa).toBe(1);
+  });
 });

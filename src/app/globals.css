@@ -84,6 +84,11 @@
   --sidebar-ring: #A0A0A0;
   --foreground-80: rgba(26, 26, 26, 0.8);
   --foreground-70: rgba(26, 26, 26, 0.7);
+  --heatmap-0: #EAE6DF;
+  --heatmap-1: #C5DFC7;
+  --heatmap-2: #8CBE90;
+  --heatmap-3: #4E9357;
+  --heatmap-4: #2B6235;
 }
 
 .dark {
@@ -118,6 +123,11 @@
   --sidebar-accent-foreground: #EDEAE5;
   --sidebar-border: #2E2C29;
   --sidebar-ring: #5A5754;
+  --heatmap-0: #2A2825;
+  --heatmap-1: #233B27;
+  --heatmap-2: #2F5D37;
+  --heatmap-3: #468751;
+  --heatmap-4: #6AB876;
   --foreground-80: rgba(237, 234, 229, 0.8);
   --foreground-70: rgba(237, 234, 229, 0.7);
 }
@@ -333,8 +343,10 @@ button, a, [role="button"], input[type="button"], input[type="submit"], input[ty
     opacity: 1 !important;
   }
   
-  /* Increase tap target size for interactive elements */
-  button, a, [role="button"] {
+  /* Increase tap target size for interactive elements (except compact calendar/heatmap cells) */
+  button:not([role="gridcell"]):not([data-compact="true"]),
+  a:not([data-compact="true"]),
+  [role="button"]:not([role="gridcell"]):not([data-compact="true"]) {
     min-height: 44px;
   }
   

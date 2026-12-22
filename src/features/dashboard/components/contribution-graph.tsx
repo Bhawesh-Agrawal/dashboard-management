@@ -1,146 +1,112 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { Flame } from "lucide-react";
 import type { DashboardData } from "@/types";
 import { formatLocalDateKey } from "@/lib/timezone";
+import { formatHeatmapDateLabel } from "@/lib/activity-heatmap";
+import { ActivityHeatmap } from "@/components/shared/activity-heatmap";
 import {
   formatActivityBreakdownSummary,
   formatActivityCountLabel,
 } from "@/features/dashboard/lib/activity-display";
-import { Flame } from "lucide-react";
+import { cn } from "@/lib/utils";
 
-const INTENSITY_COLORS = [
-  "bg-muted",          // 0 activities
-  "bg-emerald-200",    // 1-2 activities
-  "bg-emerald-300",    // 3-4 activities
-  "bg-emerald-500",    // 5-6 activities
-  "bg-emerald-700",    // 7+ activities
+type RangeDays = 90 | 180 | 365;
+
+const RANGE_OPTIONS: ReadonlyArray<{ days: RangeDays; label: string }> = [
+  { days: 90, label: "90D" },
+  { days: 180, label: "180D" },
+  { days: 365, label: "1Y" },
 ];
-
-function getIntensityClass(count: number): string {
-  if (count === 0) return INTENSITY_COLORS[0];
-  if (count <= 2) return INTENSITY_COLORS[1];
-  if (count <= 4) return INTENSITY_COLORS[2];
-  if (count <= 6) return INTENSITY_COLORS[3];
-  return INTENSITY_COLORS[4];
-}
-
-function formatDate(dateStr: string): string {
-  const d = new Date(dateStr + "T00:00:00");
-  return d.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
 
 export function ContributionGraph({
   streakData,
+  todayStr,
 }: {
   streakData: DashboardData["streakData"];
+  todayStr?: string;
 }) {
-  const [hoveredDay, setHoveredDay] = useState<string | null>(null);
+  const [rangeDays, setRangeDays] = useState<RangeDays>(365);
   const { activityMap, activityBreakdown, currentStreak } = streakData;
-
-  // Build the grid: last 180 days (desktop) / 90 days (mobile)
-  const gridDays = useMemo(() => {
-    const days: { date: Date; key: string; count: number }[] = [];
-    const today = new Date();
-    for (let i = 179; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(d.getDate() - i);
-      const key = formatLocalDateKey(d);
-      days.push({ date: d, key, count: activityMap[key] || 0 });
-    }
-    return days;
-  }, [activityMap]);
-
-  // Organize into weeks (columns) with 7 rows (days of week)
-  const weeks = useMemo(() => {
-    const result: { date: Date; key: string; count: number }[][] = [];
-    let currentWeek: { date: Date; key: string; count: number }[] = [];
-
-    for (const day of gridDays) {
-      const dayOfWeek = day.date.getDay(); // 0=Sun, 6=Sat
-      if (dayOfWeek === 0 && currentWeek.length > 0) {
-        result.push(currentWeek);
-        currentWeek = [];
-      }
-      currentWeek.push(day);
-    }
-    if (currentWeek.length > 0) result.push(currentWeek);
-    return result;
-  }, [gridDays]);
-
-  const hoveredCount = hoveredDay ? activityMap[hoveredDay] || 0 : 0;
-  const hoveredBreakdown = hoveredDay
-    ? formatActivityBreakdownSummary(activityBreakdown?.[hoveredDay])
-    : "";
+  const resolvedTodayStr = todayStr || formatLocalDateKey(new Date());
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-3">
-        <p className="section-label">ACTIVITY</p>
-        {currentStreak > 0 && (
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Flame className="h-3 w-3 text-orange-500" />
-            {currentStreak}-day streak
-          </span>
-        )}
-      </div>
-
-      {/* Tooltip */}
-      {hoveredDay && (
-        <div className="text-xs text-muted-foreground mb-2">
-          <span>
-            {formatDate(hoveredDay)}: {formatActivityCountLabel(hoveredCount)}
-          </span>
-          {hoveredBreakdown && (
-            <span className="ml-1.5 text-foreground/80">({hoveredBreakdown})</span>
+    <section className="rounded-xl border border-border bg-card p-4 sm:p-5 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2">
+          <p className="section-label">ACTIVITY</p>
+          {currentStreak > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground tabular-nums">
+              <Flame className="h-3 w-3 text-muted-foreground" />
+              {currentStreak}d streak
+            </span>
           )}
         </div>
-      )}
 
-      {/* Heatmap grid */}
-      <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
-        <div className="flex gap-[2px] sm:gap-[3px] min-w-max">
-          {weeks.map((week, wi) => (
-            <div key={wi} className="flex flex-col gap-[2px] sm:gap-[3px]">
-              {week.map((day) => {
-                const daySummary = formatActivityBreakdownSummary(
-                  activityBreakdown?.[day.key]
-                );
-                const label = `${formatDate(day.key)}: ${formatActivityCountLabel(day.count)}${
-                  daySummary ? ` (${daySummary})` : ""
-                }`;
-                return (
-                  <button
-                    key={day.key}
-                    className={`h-3 w-3 sm:h-2.5 sm:w-2.5 rounded-sm ${getIntensityClass(day.count)} transition-colors hover:ring-1 hover:ring-foreground/20 touch-manipulation`}
-                    onMouseEnter={() => setHoveredDay(day.key)}
-                    onMouseLeave={() => setHoveredDay(null)}
-                    onClick={() => setHoveredDay(hoveredDay === day.key ? null : day.key)}
-                    aria-label={label}
-                  />
-                );
-              })}
-            </div>
+        <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-[10px] font-medium">
+          {RANGE_OPTIONS.map((opt) => (
+            <button
+              key={opt.days}
+              type="button"
+              onClick={() => setRangeDays(opt.days)}
+              className={cn(
+                "rounded-[4px] px-2.5 py-0.5 transition-colors touch-manipulation",
+                rangeDays === opt.days
+                  ? "bg-card text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {opt.label}
+            </button>
           ))}
         </div>
       </div>
 
-      {/* Legend */}
-      <div className="flex items-center justify-between gap-2 mt-2 text-[0.6rem] text-muted-foreground">
-        <div className="flex items-center gap-1">
-          <span>Less</span>
-          {INTENSITY_COLORS.map((cls, i) => (
-            <div key={i} className={`h-2 w-2 rounded-sm ${cls}`} />
-          ))}
-          <span>More</span>
-        </div>
-        <span>Routines · Tasks · DSA · Focus</span>
-      </div>
-    </div>
+      <ActivityHeatmap
+        todayStr={resolvedTodayStr}
+        windowDays={rangeDays}
+        activityMap={activityMap}
+        weekStartsOn={1}
+        thresholds={[1, 3, 5, 7]}
+        formatAriaLabel={(cell) => {
+          const daySummary = formatActivityBreakdownSummary(
+            activityBreakdown?.[cell.dateStr]
+          );
+          const countLabel =
+            cell.value === 0 ? "No activity" : formatActivityCountLabel(cell.value);
+          return `${formatHeatmapDateLabel(cell.dateStr)}: ${countLabel}${
+            daySummary ? ` (${daySummary})` : ""
+          }`;
+        }}
+        renderDetail={(cell) => {
+          if (!cell) {
+            return (
+              <p className="text-xs text-muted-foreground truncate">
+                Hover or tap any square to inspect that day
+              </p>
+            );
+          }
+          const breakdown = formatActivityBreakdownSummary(
+            activityBreakdown?.[cell.dateStr]
+          );
+          return (
+            <p className="text-xs text-muted-foreground truncate tabular-nums">
+              <span className="font-medium text-foreground">
+                {formatHeatmapDateLabel(cell.dateStr)}
+              </span>
+              :{" "}
+              {cell.value === 0
+                ? "No activity"
+                : formatActivityCountLabel(cell.value)}
+              {breakdown && (
+                <span className="ml-1.5 text-foreground/80">({breakdown})</span>
+              )}
+            </p>
+          );
+        }}
+        legendFooter={<span>Routines · Tasks · DSA · Focus</span>}
+      />
+    </section>
   );
 }

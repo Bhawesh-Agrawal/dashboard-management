@@ -11,8 +11,13 @@ import {
   type FocusAnalyticsReport,
   type FocusTodaySummary,
 } from "./analytics-pure";
-import { getActiveFocusSession, getFocusSettings } from "./queries";
-import type { ActiveFocusTimerState, FocusSettingsData } from "./timer-math";
+import { getFocusSettings } from "./queries";
+import type {
+  ActiveFocusTimerState,
+  FocusModeValue,
+  FocusSettingsData,
+  FocusTargetTypeValue,
+} from "./timer-math";
 
 export interface WidgetFocusTaskItem {
   id: string;
@@ -107,16 +112,18 @@ export async function resolveWidgetUserId(
 ): Promise<string | null> {
   if (authUserId) return authUserId;
   const settingsRow = await prisma.focusSettings.findFirst({
+    orderBy: { createdAt: "asc" },
     select: { userId: true },
   });
   if (settingsRow?.userId) return settingsRow.userId;
   const sessionRow = await prisma.focusSession.findFirst({
     select: { userId: true },
-    orderBy: { startedAt: "desc" },
+    orderBy: { startedAt: "asc" },
   });
   if (sessionRow?.userId) return sessionRow.userId;
   const taskRow = await prisma.task.findFirst({
     where: { userId: { not: null } },
+    orderBy: { createdAt: "asc" },
     select: { userId: true },
   });
   return taskRow?.userId ?? null;
@@ -156,24 +163,37 @@ function mapTaskRow(t: {
 }
 
 export async function getWidgetFocusPayload(
-  userId: string
+  userId: string,
+  preloaded?: { timezone?: string; settings?: FocusSettingsData }
 ): Promise<WidgetFocusPayload> {
   const now = getNow();
-  const timezone = await getUserTimezone(userId);
-  const todayStr = getTodayInTimezone(timezone, now);
-  const lookbackDate = parseDateOnly(todayStr);
-  lookbackDate.setUTCDate(lookbackDate.getUTCDate() - 60);
+  // Use a 2-day buffer on UTC dates so we can run all primary DB reads in a
+  // single parallel batch without waiting sequentially for user timezone first.
+  const lookbackDateBuffered = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 62)
+  );
+  const doneTodayBuffered = new Date(now.getTime() - 48 * 60 * 60 * 1000);
 
-  const todayStart = parseDateOnly(todayStr);
-  const settings = await getFocusSettings(userId);
-
-  const [activeSession, sessionRows, openTasks, doneTodayTasks] =
+  const [timezone, settings, activeSessionRow, sessionRows, openTasks, doneTodayTasksRaw] =
     await Promise.all([
-      getActiveFocusSession(userId, settings),
+      preloaded?.timezone ? Promise.resolve(preloaded.timezone) : getUserTimezone(userId),
+      preloaded?.settings ? Promise.resolve(preloaded.settings) : getFocusSettings(userId),
+      prisma.focusSession
+        .findFirst({
+          where: {
+            userId,
+            status: { in: ["active", "paused"] },
+          },
+          include: {
+            course: { select: { name: true } },
+          },
+          orderBy: { startedAt: "desc" },
+        })
+        .catch(() => null),
       prisma.focusSession.findMany({
         where: {
           userId,
-          localDate: { gte: lookbackDate },
+          localDate: { gte: lookbackDateBuffered },
           status: { in: ["completed", "cancelled"] },
         },
         include: {
@@ -205,10 +225,10 @@ export async function getWidgetFocusPayload(
         where: {
           OR: [{ userId }, { userId: null }],
           status: "done",
-          completedAt: { gte: todayStart },
+          completedAt: { gte: doneTodayBuffered },
         },
         orderBy: [{ completedAt: "desc" }],
-        take: 3,
+        take: 6,
         select: {
           id: true,
           title: true,
@@ -217,11 +237,49 @@ export async function getWidgetFocusPayload(
           priority: true,
           dueDate: true,
           estimatedDuration: true,
+          completedAt: true,
           course: { select: { name: true, code: true } },
           project: { select: { name: true } },
         },
       }),
     ]);
+
+  const todayStr = getTodayInTimezone(timezone, now);
+  const todayStart = parseDateOnly(todayStr);
+  const doneTodayTasks = doneTodayTasksRaw
+    .filter((t) => !t.completedAt || t.completedAt >= todayStart)
+    .slice(0, 3);
+
+  const activeSession: ActiveFocusTimerState | null = activeSessionRow
+    ? {
+        sessionId: activeSessionRow.id,
+        clientRequestId: activeSessionRow.clientRequestId ?? activeSessionRow.id,
+        mode: activeSessionRow.mode as FocusModeValue,
+        targetType: activeSessionRow.targetType as FocusTargetTypeValue,
+        title: activeSessionRow.title,
+        courseId: activeSessionRow.courseId,
+        courseName: activeSessionRow.course?.name ?? null,
+        taskId: activeSessionRow.taskId,
+        assessmentId: activeSessionRow.assessmentId,
+        projectId: activeSessionRow.projectId,
+        dsaTopicId: activeSessionRow.dsaTopicId,
+        dsaProblemId: activeSessionRow.dsaProblemId,
+        status: activeSessionRow.status === "paused" ? "paused" : "active",
+        phase: "work",
+        phaseStartedAtMs: activeSessionRow.startedAt.getTime(),
+        phasePausedAtMs: activeSessionRow.pausedAt
+          ? activeSessionRow.pausedAt.getTime()
+          : null,
+        phasePausedTotalMs: activeSessionRow.pausedSeconds * 1000,
+        accumulatedWorkSeconds: 0,
+        completedCycles: activeSessionRow.completedCycles,
+        workMinutes: activeSessionRow.pomodoroWorkMin ?? settings.pomodoroWorkMin,
+        shortBreakMinutes: settings.shortBreakMin,
+        longBreakMinutes: settings.longBreakMin,
+        cyclesBeforeLongBreak: settings.cyclesBeforeLongBreak,
+        startedAtMs: activeSessionRow.startedAt.getTime(),
+      }
+    : null;
 
   const normalized = sessionRows.map(normalizeFocusSessionRow);
   const todaySummary = computeTodayFocusSummary(
@@ -434,7 +492,11 @@ export async function applyWidgetFocusMutation(
       },
     });
     revalidateWidgetFocusPaths();
-    return { ok: true, status: 200, payload: await getWidgetFocusPayload(userId) };
+    return {
+      ok: true,
+      status: 200,
+      payload: await getWidgetFocusPayload(userId, { timezone, settings }),
+    };
   }
 
   const targetSession = await prisma.focusSession.findFirst({

@@ -27,6 +27,7 @@ import { getDsaDueSummary } from "@/features/dsa/lib/summary";
 import { getTodayFocusSummary } from "@/features/focus/lib/queries";
 import { getUserPrefs } from "@/lib/user-prefs";
 import { getNextUpcomingTrip } from "@/features/tickets/lib/queries";
+import { syncDetectedTravelFromGoogleEvents } from "@/features/tickets/lib/gcal-travel-sync";
 import { buildTodayAcademicLines } from "@/features/dashboard/lib/today-academic";
 import { fetchRichWeather } from "@/features/briefs/lib/weather";
 import { getNow } from "@/lib/clock";
@@ -89,7 +90,7 @@ export async function GET(request: NextRequest) {
         select: { id: true, name: true, specificTime: true },
       }),
       // Activity streak — unified across routines, tasks, DSA, and focus sessions
-      computeActivityStreak(180, userId).catch(() => ({
+      computeActivityStreak(365, userId).catch(() => ({
         activityMap: {},
         activityBreakdown: {},
         currentStreak: 0,
@@ -194,6 +195,20 @@ export async function GET(request: NextRequest) {
     const googleEvents = googleConnected
       ? await fetchGoogleCalendarEvents(today, windowEnd, userId)
       : [];
+
+    let resolvedUpcomingTrip = upcomingTrip;
+    if (googleEvents.length > 0) {
+      const createdTrips = await syncDetectedTravelFromGoogleEvents(
+        userId,
+        googleEvents,
+        tz
+      ).catch(() => []);
+      if (createdTrips.length > 0) {
+        resolvedUpcomingTrip = await getNextUpcomingTrip(userId, today, 3).catch(
+          () => upcomingTrip
+        );
+      }
+    }
 
     // Build birthday list
     const upcomingBirthdays: {
@@ -318,17 +333,35 @@ export async function GET(request: NextRequest) {
         evening: "evening",
       };
       const kind = kindMap[latestBrief.kind] ?? "morning";
+      const headlineObj =
+        p.headline && typeof p.headline === "object"
+          ? (p.headline as { text?: unknown })
+          : null;
+      const headlineText =
+        typeof p.headline === "string"
+          ? p.headline
+          : typeof headlineObj?.text === "string"
+            ? headlineObj.text
+            : undefined;
+      const nextUpObj =
+        p.nextUp && typeof p.nextUp === "object"
+          ? (p.nextUp as { title?: unknown; startsAt?: unknown })
+          : null;
+      const nextUpLine =
+        typeof p.nextUpLine === "string"
+          ? p.nextUpLine
+          : typeof nextUpObj?.title === "string"
+            ? `${nextUpObj.title}${typeof nextUpObj.startsAt === "string" ? ` · ${nextUpObj.startsAt}` : ""}`
+            : null;
       briefSummary = {
         kind,
         forDate: formatDateOnly(latestBrief.forDate),
-        headline: typeof p.headline === "string" ? p.headline : undefined,
-        nextUpLine: typeof p.nextUpLine === "string" ? p.nextUpLine : null,
+        headline: headlineText,
+        nextUpLine,
         pushSummary:
           typeof p.pushSummary === "string"
             ? p.pushSummary
-            : typeof p.headline === "string"
-              ? p.headline
-              : "Daily brief available",
+            : headlineText ?? "Daily brief available",
       };
     }
 
@@ -389,7 +422,7 @@ export async function GET(request: NextRequest) {
       focusSummary,
       briefSummary,
       todayAcademicLines,
-      nextTrip: upcomingTrip,
+      nextTrip: resolvedUpcomingTrip,
       weatherSummary,
       widgetOrder: (dashboardPref?.widgetOrder as string[]) || [],
       hiddenWidgets: dashboardPref?.hiddenWidgets || [],

@@ -4,6 +4,7 @@ import {
   getTodayInTimezone,
 } from "@/lib/timezone";
 import type {
+  PartnerDsaActivityItem,
   PartnerFocusSessionItem,
   PartnerRoutineCompletionItem,
   PartnerRoutineItem,
@@ -32,6 +33,7 @@ export interface HeatmapDayBreakdown {
   routines: number;
   habits: number;
   focusMinutes: number;
+  dsa?: number;
   total: number;
 }
 
@@ -50,7 +52,7 @@ export interface PartnerHeatmapsResult {
   daysTogether: number;
 }
 
-export type HeatmapCategoryFilter = "all" | "todos" | "routines" | "habits" | "focus";
+export type HeatmapCategoryFilter = "all" | "todos" | "routines" | "habits" | "focus" | "dsa";
 
 const JS_DOW_CODES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as const;
 
@@ -174,7 +176,7 @@ export function computePersonDailySummary(params: {
       : null;
 
     if (t.status === "done") {
-      if (completedKey === dateStr || dueKey === dateStr) {
+      if (completedKey === dateStr) {
         todosDone += 1;
       }
     } else {
@@ -277,9 +279,19 @@ function aggregateSinglePersonHeatmap(params: {
   routines: PartnerRoutineItem[];
   completions: PartnerRoutineCompletionItem[];
   focusSessions: PartnerFocusSessionItem[];
+  dsaActivity?: PartnerDsaActivityItem[];
 }): PersonHeatmapData {
-  const { todayStr, windowDays, timezone, category, tasks, routines, completions, focusSessions } =
-    params;
+  const {
+    todayStr,
+    windowDays,
+    timezone,
+    category,
+    tasks,
+    routines,
+    completions,
+    focusSessions,
+    dsaActivity = [],
+  } = params;
   const sinceStr = addDaysToDateStr(todayStr, -(windowDays - 1));
 
   const routineKindById = new Map<string, "daily_task" | "habit">();
@@ -314,20 +326,32 @@ function aggregateSinglePersonHeatmap(params: {
   }
 
   for (const fs of focusSessions) {
-    if (fs.status !== "completed") continue;
+    if (fs.status !== "completed" || fs.durationSeconds < 60) continue;
     const key = formatDateOnly(fs.localDate);
     const bucket = ensure(key);
     if (bucket) {
-      bucket.focusMinutes += Math.max(1, Math.round(fs.durationSeconds / 60));
+      bucket.focusMinutes += Math.round(fs.durationSeconds / 60);
+    }
+  }
+
+  for (const attempt of dsaActivity) {
+    const key = formatDateOnly(attempt.attemptDate);
+    const bucket = ensure(key);
+    if (bucket) {
+      bucket.dsa = (bucket.dsa ?? 0) + 1;
     }
   }
 
   const activityMap: Record<string, number> = {};
   for (const [key, b] of Object.entries(breakdown)) {
-    const focusUnits = Math.floor(b.focusMinutes / 25) + (b.focusMinutes > 0 && b.focusMinutes < 25 ? 1 : 0);
+    const focusUnits =
+      b.focusMinutes > 0
+        ? Math.floor(b.focusMinutes / 25) + (b.focusMinutes < 25 ? 1 : 0)
+        : 0;
+    const dsaCount = b.dsa ?? 0;
     let score = 0;
     if (category === "all") {
-      score = b.todos + b.routines + b.habits + focusUnits;
+      score = b.todos + b.routines + b.habits + focusUnits + dsaCount;
     } else if (category === "todos") {
       score = b.todos;
     } else if (category === "routines") {
@@ -336,6 +360,8 @@ function aggregateSinglePersonHeatmap(params: {
       score = b.habits;
     } else if (category === "focus") {
       score = focusUnits;
+    } else if (category === "dsa") {
+      score = dsaCount;
     }
     b.total = score;
     if (score > 0) {
@@ -357,6 +383,7 @@ function aggregateSinglePersonHeatmap(params: {
  */
 export function computePartnerHeatmaps(params: {
   todayStr: string;
+  partnerTodayStr?: string;
   windowDays?: number;
   myTimezone: string;
   partnerTimezone: string;
@@ -368,6 +395,8 @@ export function computePartnerHeatmaps(params: {
   completions: PartnerRoutineCompletionItem[];
   myFocusSessions: PartnerFocusSessionItem[];
   partnerFocusSessions: PartnerFocusSessionItem[];
+  myDsaActivity?: PartnerDsaActivityItem[];
+  partnerDsaActivity?: PartnerDsaActivityItem[];
 }): PartnerHeatmapsResult {
   const windowDays = params.windowDays ?? 90;
   const category = params.category ?? "all";
@@ -381,10 +410,11 @@ export function computePartnerHeatmaps(params: {
     routines: params.myRoutines,
     completions: params.completions,
     focusSessions: params.myFocusSessions,
+    dsaActivity: params.myDsaActivity,
   });
 
   const partner = aggregateSinglePersonHeatmap({
-    todayStr: params.todayStr,
+    todayStr: params.partnerTodayStr ?? params.todayStr,
     windowDays,
     timezone: params.partnerTimezone,
     category,
@@ -392,6 +422,7 @@ export function computePartnerHeatmaps(params: {
     routines: params.partnerRoutines,
     completions: params.completions,
     focusSessions: params.partnerFocusSessions,
+    dsaActivity: params.partnerDsaActivity,
   });
 
   const duoMap: Record<string, number> = {};

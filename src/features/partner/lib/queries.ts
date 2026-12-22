@@ -89,7 +89,13 @@ export async function getPartnerBundle(actor: ActiveActor): Promise<PartnerBundl
 
   const now = getNow();
   const since180d = new Date(now.getTime() - 180 * 24 * 60 * 60 * 1000);
-  const ownerFilter = ownerWhere(userId);
+  // Partner-lite accounts never own legacy unowned (userId: null) records.
+  // Using strict userId scoping prevents the primary user's legacy data from
+  // leaking into a partner's heatmap, streaks, or daily totals.
+  const ownerFilter =
+    activeProfile.appMode === "partner_lite"
+      ? { userId }
+      : ownerWhere(userId);
   const hasPartner = partnerConnected && Boolean(partnerUserId) && Boolean(otherProfile);
 
   const taskWhere = hasPartner
@@ -100,7 +106,9 @@ export async function getPartnerBundle(actor: ActiveActor): Promise<PartnerBundl
             ? [
                 {
                   userId: partnerUserId!,
-                  OR: [{ shareWithPartner: true }, { profileId: null }],
+                  ...(otherProfile!.appMode === "full"
+                    ? { OR: [{ shareWithPartner: true }, { profileId: null }] }
+                    : { shareWithPartner: true }),
                 },
               ]
             : []),
@@ -228,9 +236,12 @@ export async function getPartnerBundle(actor: ActiveActor): Promise<PartnerBundl
     prisma.focusSession.groupBy({
       by: ["taskId"],
       where: {
-        userId: { in: focusUserIds },
         status: "completed",
         taskId: { not: null },
+        OR: [
+          { userId },
+          ...(hasPartner ? [{ userId: partnerUserId!, shareWithPartner: true }] : []),
+        ],
       },
       _sum: {
         durationSeconds: true,

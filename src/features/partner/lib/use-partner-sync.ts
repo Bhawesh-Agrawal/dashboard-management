@@ -328,6 +328,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     activeProfile.slot === "primary" ? "partner" : "primary";
 
   const isTwoAccount = initialBundle.partnerConnected;
+  const isPartnerLite = activeProfile.appMode === "partner_lite";
 
   const allowedUserIds = useMemo(() => {
     const set = new Set<string>([initialBundle.currentUserId]);
@@ -359,6 +360,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     if (!dexieFocus) return initialBundle.focusSessions;
     return dexieFocus
       .filter((fs) => {
+        if (isPartnerLite && !fs.userId) return false;
         if (fs.userId && !allowedUserIds.has(fs.userId)) return false;
         const fsSlot = resolveOwnerSlot(fs.profileId, fs.userId);
         if (fsSlot === activeProfile.slot) return true;
@@ -400,6 +402,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     dexieFocus,
     initialBundle.focusSessions,
     initialBundle.partnerConnected,
+    isPartnerLite,
     allowedUserIds,
     resolveOwnerSlot,
     activeProfile.slot,
@@ -424,6 +427,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     if (!dexieTasks) return initialBundle.tasks;
     return dexieTasks
       .filter((t) => {
+        if (isPartnerLite && !t.userId) return false;
         if (t.userId && !allowedUserIds.has(t.userId)) return false;
         const tSlot = resolveOwnerSlot(t.profileId, t.userId);
         if (tSlot === activeProfile.slot) return true;
@@ -460,6 +464,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     dexieTasks,
     initialBundle.tasks,
     initialBundle.partnerConnected,
+    isPartnerLite,
     allowedUserIds,
     resolveOwnerSlot,
     activeProfile.slot,
@@ -471,6 +476,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     if (!dexieRoutines) return initialBundle.routines;
     return dexieRoutines
       .filter((r) => {
+        if (isPartnerLite && !r.userId) return false;
         if (r.userId && !allowedUserIds.has(r.userId)) return false;
         const rSlot = resolveOwnerSlot(r.profileId, r.userId);
         if (rSlot === activeProfile.slot) return true;
@@ -500,6 +506,7 @@ export function usePartnerSync(initialBundle: PartnerBundle) {
     dexieRoutines,
     initialBundle.routines,
     initialBundle.partnerConnected,
+    isPartnerLite,
     allowedUserIds,
     resolveOwnerSlot,
     activeProfile.slot,

@@ -13,10 +13,17 @@ interface PartnerLiveBannerProps {
 }
 
 function formatClock(totalSeconds: number): string {
-  const clamped = Math.max(0, Math.floor(totalSeconds));
-  const m = Math.floor(clamped / 60);
-  const s = clamped % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  const rounded = Math.trunc(totalSeconds);
+  const negative = rounded < 0;
+  const abs = Math.abs(rounded);
+  const h = Math.floor(abs / 3600);
+  const m = Math.floor((abs % 3600) / 60);
+  const s = abs % 60;
+  const base =
+    h > 0
+      ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+      : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return negative ? `-${base}` : base;
 }
 
 export function PartnerLiveBanner({
@@ -30,6 +37,7 @@ export function PartnerLiveBanner({
 
   useEffect(() => {
     if (!liveSession || liveSession.status !== "active") return;
+    setNowMs(Date.now());
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, [liveSession]);
@@ -46,10 +54,11 @@ export function PartnerLiveBanner({
     Math.floor((effectiveNow - startMs) / 1000) - (liveSession.pausedSeconds || 0)
   );
   const plannedSec = liveSession.plannedMinutes ? liveSession.plannedMinutes * 60 : null;
+  const remainingSec =
+    liveSession.mode === "pomodoro" && plannedSec ? plannedSec - elapsedSec : null;
+  const isOvertime = remainingSec !== null && remainingSec < 0;
   const displayClock =
-    liveSession.mode === "pomodoro" && plannedSec
-      ? formatClock(Math.max(0, plannedSec - elapsedSec))
-      : formatClock(elapsedSec);
+    remainingSec !== null ? formatClock(remainingSec) : formatClock(elapsedSec);
 
   async function handleCheer() {
     if (!liveSession || cheered) return;
@@ -91,7 +100,11 @@ export function PartnerLiveBanner({
       </button>
 
       <div className="flex items-center gap-2 shrink-0">
-        <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-mono font-bold tabular-nums">
+        <span
+          className={`rounded-full px-2.5 py-1 text-xs font-mono font-bold tabular-nums ${
+            isOvertime ? "bg-[#B26E4D] text-[#FAF8F4]" : "bg-white/15"
+          }`}
+        >
           {displayClock}
         </span>
         <button

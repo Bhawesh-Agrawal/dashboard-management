@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { invalidateActivityStreakCache } from "@/features/routines/lib/streaks";
 import { getUserTimezone } from "@/lib/timezone-server";
 import { getBriefUserConfig } from "@/features/briefs/lib/settings";
-import { ensureProfilesForOwner } from "@/features/partner/lib/actor";
+import { ensureProfilesForOwner, getPrimaryAppMode } from "@/features/partner/lib/actor";
 
 export type ExtendedSyncTable =
   | "tasks"
@@ -25,7 +25,8 @@ export async function fetchSyncPayload(
   const serverCursor = new Date().toISOString();
   const hasValidSince = sinceDate != null && !Number.isNaN(sinceDate.getTime());
   const updatedFilter = hasValidSince ? { updatedAt: { gte: sinceDate } } : {};
-  const ownerFilter = ownerWhere(userId);
+  const appMode = await getPrimaryAppMode(userId).catch(() => "full" as const);
+  const ownerFilter = appMode === "partner_lite" ? { userId } : ownerWhere(userId);
   const nowMs = Date.now();
 
   const [

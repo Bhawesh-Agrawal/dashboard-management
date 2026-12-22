@@ -143,7 +143,12 @@ export function TodayDashboard({
         if (data.hasCurrentSemester === false) return null;
         return <SemesterSnapshot sgpa={data.sgpa} cgpa={data.cgpa} />;
       case "ContributionGraph":
-        return <ContributionGraph streakData={data.streakData} />;
+        return (
+          <ContributionGraph
+            streakData={data.streakData}
+            todayStr={focusTodayStr ?? fallbackTodayStr}
+          />
+        );
       case "ActiveUpcoming":
         if (data.hasCurrentSemester === false) return null;
         return <TodayClassesCard todayClasses={data.todayClasses} />;
@@ -192,6 +197,14 @@ export function TodayDashboard({
         hiddenWidgets={hiddenWidgets}
         renderWidget={renderWidget}
       />
+      {!hiddenWidgets.includes("ContributionGraph") && (
+        <div className="md:pl-8">
+          <ContributionGraph
+            streakData={data.streakData}
+            todayStr={focusTodayStr ?? fallbackTodayStr}
+          />
+        </div>
+      )}
       {(semesterCountdownLines.length > 0 ||
         (data.hasCurrentSemester === false &&
           data.upcomingSemester &&

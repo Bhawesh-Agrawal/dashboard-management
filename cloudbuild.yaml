@@ -37,6 +37,9 @@ steps:
           --set-env-vars=NODE_ENV=production,DEPLOY_ENV=production,GEMINI_MODEL=gemini-2.5-flash,GEMINI_FALLBACK_MODELS=gemini-flash-latest,CRON_OIDC_AUDIENCE=$_CRON_AUDIENCE,CRON_OIDC_SERVICE_ACCOUNT_EMAIL=$_SCHEDULER_SA \
           --allow-unauthenticated \
           $_DEPLOY_FLAGS
+        if [ -z "$_DEPLOY_FLAGS" ]; then
+          gcloud run services update-traffic $_SERVICE_NAME --region=$_REGION --to-latest
+        fi
 
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     entrypoint: 'sh'

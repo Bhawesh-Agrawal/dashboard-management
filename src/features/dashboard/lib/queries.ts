@@ -112,7 +112,7 @@ async function _getDashboardData(userId: string): Promise<DashboardData> {
       select: { id: true, name: true, specificTime: true },
     }),
     // Activity streak (last 180 days)
-    computeActivityStreak(180, userId),
+    computeActivityStreak(365, userId),
     // Active projects
     prisma.project.findMany({
       where: { status: { notIn: ["completed", "archived"] } },

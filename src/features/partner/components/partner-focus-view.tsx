@@ -67,10 +67,17 @@ interface PartnerFocusViewProps {
 }
 
 function formatTimer(totalSec: number): string {
-  const clamped = Math.max(0, Math.floor(totalSec));
-  const m = Math.floor(clamped / 60);
-  const s = clamped % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  const rounded = Math.trunc(totalSec);
+  const negative = rounded < 0;
+  const abs = Math.abs(rounded);
+  const h = Math.floor(abs / 3600);
+  const m = Math.floor((abs % 3600) / 60);
+  const s = abs % 60;
+  const base =
+    h > 0
+      ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+      : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return negative ? `-${base}` : base;
 }
 
 // 29 evenly-balanced vertical waveform tick heights matching Image 2's calm audio/focus wave
@@ -170,11 +177,15 @@ export function PartnerFocusView({
 
   const displaySeconds = myActiveSession
     ? myActiveSession.mode === "pomodoro"
-      ? Math.max(0, totalTargetSec - activeElapsedSec)
+      ? totalTargetSec - activeElapsedSec
       : activeElapsedSec
     : mode === "pomodoro"
       ? plannedMin * 60
       : 0;
+  const isOvertime =
+    Boolean(myActiveSession) &&
+    myActiveSession?.mode === "pomodoro" &&
+    displaySeconds < 0;
 
   const progressRatio = myActiveSession
     ? myActiveSession.mode === "pomodoro" && totalTargetSec > 0
@@ -446,14 +457,23 @@ export function PartnerFocusView({
             </svg>
 
             <div className="-mt-12 flex flex-col items-center">
-              <span className="rounded-full bg-[#EFEAE1] dark:bg-[#3A2C23] px-4 py-1 text-2xl sm:text-3xl font-extrabold font-mono tabular-nums tracking-tight text-foreground">
+              <span
+                className={cn(
+                  "rounded-full px-4 py-1 text-2xl sm:text-3xl font-extrabold font-mono tabular-nums tracking-tight",
+                  isOvertime
+                    ? "bg-[#B26E4D] text-[#FAF8F4]"
+                    : "bg-[#EFEAE1] dark:bg-[#3A2C23] text-foreground"
+                )}
+              >
                 {formatTimer(displaySeconds)}
               </span>
               <span className="text-[11px] font-semibold text-muted-foreground mt-1 capitalize">
                 {myActiveSession
                   ? myActiveSession.status === "paused"
                     ? "Paused"
-                    : "In Focus"
+                    : isOvertime
+                      ? "Overtime"
+                      : "In Focus"
                   : phaseType.replace("_", " ")}
               </span>
             </div>

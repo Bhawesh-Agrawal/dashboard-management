@@ -235,38 +235,42 @@ export function DashboardGrid({
         {/* Main column (2/3 width on desktop) */}
         <div className="md:col-span-2 lg:col-span-2 space-y-6 md:space-y-8 md:pl-8">
           <SortableContext
-            items={mainWidgets}
+            items={mainWidgets.filter((id) => id !== "ContributionGraph")}
             strategy={verticalListSortingStrategy}
           >
-            {mainWidgets.map((id) => (
-              <SortableWidget
-                key={id}
-                id={id}
-                hidden={localHidden.has(id)}
-                onToggleVisibility={toggleVisibility}
-              >
-                {renderWidget(id)}
-              </SortableWidget>
-            ))}
+            {mainWidgets
+              .filter((id) => id !== "ContributionGraph")
+              .map((id) => (
+                <SortableWidget
+                  key={id}
+                  id={id}
+                  hidden={localHidden.has(id)}
+                  onToggleVisibility={toggleVisibility}
+                >
+                  {renderWidget(id)}
+                </SortableWidget>
+              ))}
           </SortableContext>
         </div>
 
         {/* Right sidebar (1/3 width on desktop) */}
         <div className="space-y-6 md:space-y-8 md:pl-8">
           <SortableContext
-            items={sidebarWidgets}
+            items={sidebarWidgets.filter((id) => id !== "ContributionGraph")}
             strategy={verticalListSortingStrategy}
           >
-            {sidebarWidgets.map((id) => (
-              <SortableWidget
-                key={id}
-                id={id}
-                hidden={localHidden.has(id)}
-                onToggleVisibility={toggleVisibility}
-              >
-                {renderWidget(id)}
-              </SortableWidget>
-            ))}
+            {sidebarWidgets
+              .filter((id) => id !== "ContributionGraph")
+              .map((id) => (
+                <SortableWidget
+                  key={id}
+                  id={id}
+                  hidden={localHidden.has(id)}
+                  onToggleVisibility={toggleVisibility}
+                >
+                  {renderWidget(id)}
+                </SortableWidget>
+              ))}
           </SortableContext>
         </div>
       </div>

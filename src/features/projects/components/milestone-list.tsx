@@ -1,8 +1,9 @@
 "use client";
 
 import { toggleMilestoneDone, deleteMilestone } from "@/features/projects/lib/actions";
-import { Pencil, Check } from "lucide-react";
+import { Loader2, Pencil, Check } from "lucide-react";
 import { useState, useOptimistic, useTransition } from "react";
+import { toast } from "sonner";
 import { updateMilestone } from "@/features/projects/lib/actions";
 import { upsertLocalMilestone, deleteLocalMilestone } from "@/lib/sync/local-mutations";
 
@@ -48,6 +49,8 @@ function MilestoneRow({
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(milestone.name);
   const [weight, setWeight] = useState(milestone.weight);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [, startTransition] = useTransition();
   const [optimisticDone, updateOptimisticDone] = useOptimistic(
     milestone.isDone,
@@ -55,11 +58,19 @@ function MilestoneRow({
   );
 
   async function handleSave() {
-    const updated = await updateMilestone(milestone.id, { name, weight }, projectId);
-    if (updated?.id) {
-      await upsertLocalMilestone(updated);
+    if (saving) return;
+    setSaving(true);
+    try {
+      const updated = await updateMilestone(milestone.id, { name, weight }, projectId);
+      if (updated?.id) {
+        await upsertLocalMilestone(updated);
+      }
+      setEditing(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update milestone");
+    } finally {
+      setSaving(false);
     }
-    setEditing(false);
   }
 
   if (editing) {
@@ -80,10 +91,11 @@ function MilestoneRow({
         />
         <span className="text-xs text-muted-foreground">%</span>
         <button
-          onClick={handleSave}
-          className="text-xs text-primary hover:underline"
+          disabled={saving}
+          onClick={() => void handleSave()}
+          className="text-xs text-primary hover:underline disabled:opacity-50"
         >
-          Save
+          {saving ? "Saving..." : "Save"}
         </button>
         <button
           onClick={() => setEditing(false)}
@@ -100,10 +112,16 @@ function MilestoneRow({
       <button
         onClick={() => {
           startTransition(async () => {
-            const nextDone = !optimisticDone;
+            const prevDone = optimisticDone;
+            const nextDone = !prevDone;
             updateOptimisticDone(nextDone);
-            await toggleMilestoneDone(milestone.id, projectId);
-            await upsertLocalMilestone({ ...milestone, isDone: nextDone });
+            try {
+              await toggleMilestoneDone(milestone.id, projectId);
+              await upsertLocalMilestone({ ...milestone, isDone: nextDone });
+            } catch (err) {
+              updateOptimisticDone(prevDone);
+              toast.error(err instanceof Error ? err.message : "Could not update milestone");
+            }
           });
         }}
         className={`shrink-0 h-4 w-4 rounded border transition-colors touch-manipulation flex items-center justify-center ${
@@ -133,13 +151,24 @@ function MilestoneRow({
           <Pencil className="h-3 w-3 text-muted-foreground" />
         </button>
         <button
+          type="button"
+          disabled={deleting}
           onClick={async () => {
-            await deleteMilestone(milestone.id, projectId);
-            await deleteLocalMilestone(milestone.id);
+            if (deleting) return;
+            setDeleting(true);
+            try {
+              await deleteMilestone(milestone.id, projectId);
+              await deleteLocalMilestone(milestone.id);
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Could not delete milestone");
+            } finally {
+              setDeleting(false);
+            }
           }}
-          className="p-1 rounded hover:bg-accent transition-colors text-destructive"
+          aria-label="Delete milestone"
+          className="p-1 rounded hover:bg-accent transition-colors text-destructive disabled:opacity-50"
         >
-          ×
+          {deleting ? <Loader2 className="h-3 w-3 animate-spin" /> : "×"}
         </button>
       </div>
     </div>

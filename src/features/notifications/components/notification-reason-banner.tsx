@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 import { toggleNotificationType } from "@/features/notifications/lib/actions";
 import { Info, X } from "lucide-react";
 import type { NotificationType } from "@/features/notifications/lib/scheduler";
@@ -38,9 +39,13 @@ export function NotificationReasonBanner({
 
   function handleMute() {
     startTransition(async () => {
-      await toggleNotificationType(type, false);
-      setMuted(true);
-      onMuted?.();
+      try {
+        await toggleNotificationType(type, false);
+        setMuted(true);
+        onMuted?.();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not mute notification type");
+      }
     });
   }
 

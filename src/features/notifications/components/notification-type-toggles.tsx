@@ -137,7 +137,11 @@ export function NotificationTypeToggles({
     });
 
     startTransition(async () => {
-      await toggleNotificationType(type, newEnabled);
+      try {
+        await toggleNotificationType(type, newEnabled);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not update notification setting");
+      }
     });
   }
 
@@ -151,7 +155,11 @@ export function NotificationTypeToggles({
     );
 
     startTransition(async () => {
-      await updateNotificationPriority(type, next);
+      try {
+        await updateNotificationPriority(type, next);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not update priority");
+      }
     });
   }
 

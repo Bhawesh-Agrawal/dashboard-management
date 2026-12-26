@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 import { format } from "date-fns";
 import { ReviewTypeBadge } from "./review-type-badge";
 import { generateReviewAction, deleteReview } from "../lib/actions";
@@ -25,22 +26,34 @@ export function FallbackNotice({
   const dateRange = `${format(new Date(periodStart), "MMM d, yyyy")} – ${format(new Date(periodEnd), "MMM d, yyyy")}`;
 
   async function handleRegenerate() {
+    if (regenerating || deleting) return;
     setRegenerating(true);
     setError(null);
-    const result = await generateReviewAction(type);
-    if (result.ok) {
-      window.location.href = `/reviews/${result.review.id}`;
-    } else {
-      setError(result.error);
+    try {
+      const result = await generateReviewAction(type);
+      if (result.ok) {
+        window.location.href = `/reviews/${result.review.id}`;
+      } else {
+        setError(result.error);
+        setRegenerating(false);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not regenerate review");
       setRegenerating(false);
     }
   }
 
   function handleDelete() {
+    if (regenerating || deleting) return;
     startTransition(async () => {
       setDeleting(true);
-      await deleteReview(reviewId);
-      window.location.href = "/reviews";
+      try {
+        await deleteReview(reviewId);
+        window.location.href = "/reviews";
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not delete review");
+        setDeleting(false);
+      }
     });
   }
 

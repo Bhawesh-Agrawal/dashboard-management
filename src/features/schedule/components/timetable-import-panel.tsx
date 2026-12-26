@@ -99,9 +99,13 @@ export function TimetableImportPanel({
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    setRawText(text);
-    applyParseResult(parseTimetableText(text));
+    try {
+      const text = await file.text();
+      setRawText(text);
+      applyParseResult(parseTimetableText(text));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not read timetable file");
+    }
   }
 
   const rowOverlaps = useMemo(() => {

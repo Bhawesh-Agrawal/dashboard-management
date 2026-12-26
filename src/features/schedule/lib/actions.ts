@@ -78,9 +78,26 @@ export async function deleteClassSchedule(id: string, courseId: string) {
   const userId = await getCurrentUserId();
   const existing = await prisma.classSchedule.findFirst({
     where: { id, course: { id: courseId, semester: ownerWhere(userId) } },
+    select: { id: true },
   });
   if (!existing) {
-    throw new UnauthorizedError("Class schedule not found or unauthorized");
+    // Idempotent delete: if the user owns the course and the schedule is simply
+    // already gone (e.g. double-click or stale client cache), treat as success.
+    const [course, otherOwnerSchedule] = await Promise.all([
+      prisma.course.findFirst({
+        where: { id: courseId, semester: ownerWhere(userId) },
+        select: { id: true },
+      }),
+      prisma.classSchedule.findUnique({
+        where: { id },
+        select: { id: true },
+      }),
+    ]);
+    if (!course || otherOwnerSchedule) {
+      throw new UnauthorizedError("Class schedule not found or unauthorized");
+    }
+    revalidatePath(`/courses/${courseId}`);
+    return;
   }
 
   await prisma.classSchedule.delete({ where: { id } });

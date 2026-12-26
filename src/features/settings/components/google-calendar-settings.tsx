@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, useEffect, useCallback } from "react";
+import { toast } from "sonner";
 import {
   getGoogleCalendarAccountsAction,
   getGoogleCalendarAuthUrl,
@@ -36,8 +37,12 @@ export function GoogleCalendarSettings({
 
   async function handleAddAccount() {
     startTransition(async () => {
-      const { url } = await getGoogleCalendarAuthUrl();
-      window.location.href = url;
+      try {
+        const { url } = await getGoogleCalendarAuthUrl();
+        window.location.href = url;
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not start Google Calendar sign-in");
+      }
     });
   }
 
@@ -46,16 +51,26 @@ export function GoogleCalendarSettings({
       return;
     }
     setBusyAccountId(account.id);
-    await disconnectGoogleAccountAction(account.id);
-    await loadAccounts();
-    setBusyAccountId(null);
+    try {
+      await disconnectGoogleAccountAction(account.id);
+      await loadAccounts();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not disconnect account");
+    } finally {
+      setBusyAccountId(null);
+    }
   }
 
   async function handleRefreshCalendars(accountId: string) {
     setBusyAccountId(accountId);
-    await refreshGoogleAccountCalendarsAction(accountId);
-    await loadAccounts();
-    setBusyAccountId(null);
+    try {
+      await refreshGoogleAccountCalendarsAction(accountId);
+      await loadAccounts();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not refresh calendars");
+    } finally {
+      setBusyAccountId(null);
+    }
   }
 
   async function handleToggleCalendar(
@@ -79,9 +94,14 @@ export function GoogleCalendarSettings({
         : prev
     );
 
-    const res = await toggleGoogleCalendarSubscriptionAction(subscriptionId, enabled);
-    if (!res.success) {
-      await loadAccounts();
+    try {
+      const res = await toggleGoogleCalendarSubscriptionAction(subscriptionId, enabled);
+      if (!res.success) {
+        await loadAccounts();
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update calendar");
+      await loadAccounts().catch(() => {});
     }
   }
 

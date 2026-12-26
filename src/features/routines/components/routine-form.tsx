@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { useCreateRoutine } from "@/lib/sync/hooks";
 import { DAY_NAMES } from "@/lib/constants";
 import {
@@ -26,19 +27,24 @@ export function CreateRoutineDialog() {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await createRoutineOffline({
-      name: formData.get("name") as string,
-      timeOfDay: formData.get("timeOfDay") as "morning" | "afternoon" | "evening" | "anytime",
-      specificTime: (formData.get("specificTime") as string) || undefined,
-      activeDays: selectedDays,
-    });
-
-    setLoading(false);
-    setOpen(false);
-    setSelectedDays([]);
+    try {
+      await createRoutineOffline({
+        name: formData.get("name") as string,
+        timeOfDay: formData.get("timeOfDay") as "morning" | "afternoon" | "evening" | "anytime",
+        specificTime: (formData.get("specificTime") as string) || undefined,
+        activeDays: selectedDays,
+      });
+      setOpen(false);
+      setSelectedDays([]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create routine");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (

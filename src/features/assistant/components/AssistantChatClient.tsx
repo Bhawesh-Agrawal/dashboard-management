@@ -290,111 +290,131 @@ export function AssistantChatClient({
   }
 
   async function handleConfirmProposal(messageId: string, proposalId: string) {
-    const res = await fetch(`/api/assistant/proposals/${proposalId}/confirm`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messageId }),
-    });
-    const data = (await res.json()) as {
-      ok?: boolean;
-      proposal?: AssistantProposal;
-      error?: string;
-    };
-    if (!res.ok || !data.proposal) {
-      toast.error(data.error || "Could not confirm proposal");
-      return;
+    try {
+      const res = await fetch(`/api/assistant/proposals/${proposalId}/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messageId }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        proposal?: AssistantProposal;
+        error?: string;
+      };
+      if (!res.ok || !data.proposal) {
+        toast.error(data.error || "Could not confirm proposal");
+        return;
+      }
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId
+            ? {
+                ...m,
+                proposals: m.proposals?.map((p) =>
+                  p.id === proposalId ? data.proposal! : p
+                ),
+              }
+            : m
+        )
+      );
+      toast.success("Confirmed");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not confirm proposal");
     }
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === messageId
-          ? {
-              ...m,
-              proposals: m.proposals?.map((p) =>
-                p.id === proposalId ? data.proposal! : p
-              ),
-            }
-          : m
-      )
-    );
-    toast.success("Confirmed");
   }
 
   async function handleDismissProposal(messageId: string, proposalId: string) {
-    const res = await fetch(`/api/assistant/proposals/${proposalId}/dismiss`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messageId }),
-    });
-    const data = (await res.json()) as {
-      ok?: boolean;
-      proposal?: AssistantProposal;
-      error?: string;
-    };
-    if (!res.ok || !data.proposal) {
-      toast.error(data.error || "Could not dismiss proposal");
-      return;
+    try {
+      const res = await fetch(`/api/assistant/proposals/${proposalId}/dismiss`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messageId }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        proposal?: AssistantProposal;
+        error?: string;
+      };
+      if (!res.ok || !data.proposal) {
+        toast.error(data.error || "Could not dismiss proposal");
+        return;
+      }
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId
+            ? {
+                ...m,
+                proposals: m.proposals?.map((p) =>
+                  p.id === proposalId ? data.proposal! : p
+                ),
+              }
+            : m
+        )
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not dismiss proposal");
     }
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === messageId
-          ? {
-              ...m,
-              proposals: m.proposals?.map((p) =>
-                p.id === proposalId ? data.proposal! : p
-              ),
-            }
-          : m
-      )
-    );
   }
 
   async function handleSaveToNotes(content: string) {
-    const res = await createCaptureNote({
-      kind: "note",
-      title: "Assistant Answer",
-      content,
-    });
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
+    try {
+      const res = await createCaptureNote({
+        kind: "note",
+        title: "Assistant Answer",
+        content,
+      });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Saved to Notes");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save to Notes");
     }
-    toast.success("Saved to Notes");
   }
 
   async function handleLoadConversation(id: string) {
-    const conv = await loadConversationAction(id);
-    setHistoryOpen(false);
-    if (!conv) return;
-    setConversationId(conv.id);
-    setMessages(
-      conv.messages
-        .filter((m) => m.role === "user" || m.role === "assistant")
-        .map((m) => ({
-          id: m.id,
-          role: m.role as "user" | "assistant",
-          content: m.content,
-          toolsUsed: Array.isArray(m.toolCalls)
-            ? (m.toolCalls as unknown as ToolUsageItem[])
-            : undefined,
-          sources: Array.isArray(m.sources)
-            ? (m.sources as unknown as AssistantSource[])
-            : undefined,
-          proposals: Array.isArray(m.proposals)
-            ? (m.proposals as unknown as AssistantProposal[])
-            : undefined,
-        }))
-    );
+    try {
+      const conv = await loadConversationAction(id);
+      setHistoryOpen(false);
+      if (!conv) return;
+      setConversationId(conv.id);
+      setMessages(
+        conv.messages
+          .filter((m) => m.role === "user" || m.role === "assistant")
+          .map((m) => ({
+            id: m.id,
+            role: m.role as "user" | "assistant",
+            content: m.content,
+            toolsUsed: Array.isArray(m.toolCalls)
+              ? (m.toolCalls as unknown as ToolUsageItem[])
+              : undefined,
+            sources: Array.isArray(m.sources)
+              ? (m.sources as unknown as AssistantSource[])
+              : undefined,
+            proposals: Array.isArray(m.proposals)
+              ? (m.proposals as unknown as AssistantProposal[])
+              : undefined,
+          }))
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not load conversation");
+    }
   }
 
   async function handleDeleteConversation(id: string) {
-    const res = await deleteConversationAction(id);
-    if (res.ok) {
-      setConversations((prev) => prev.filter((c) => c.id !== id));
-      if (conversationId === id) {
-        setConversationId(undefined);
-        setMessages([]);
+    try {
+      const res = await deleteConversationAction(id);
+      if (res.ok) {
+        setConversations((prev) => prev.filter((c) => c.id !== id));
+        if (conversationId === id) {
+          setConversationId(undefined);
+          setMessages([]);
+        }
+        toast.success("Conversation deleted");
       }
-      toast.success("Conversation deleted");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete conversation");
     }
   }
 

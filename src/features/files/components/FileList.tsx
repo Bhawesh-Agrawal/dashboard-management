@@ -54,17 +54,22 @@ export function FileList({
   const [deleting, setDeleting] = useState<string | null>(null);
 
   async function handleDelete(id: string) {
+    if (deleting) return;
     if (!confirm("Delete this file?")) return;
 
     setDeleting(id);
-    const result = await deleteFileAttachment(id);
-    setDeleting(null);
-
-    if (result.ok) {
-      toast.success("File deleted");
-      onDelete?.(id);
-    } else {
-      toast.error(result.error);
+    try {
+      const result = await deleteFileAttachment(id);
+      if (result.ok) {
+        toast.success("File deleted");
+        onDelete?.(id);
+      } else {
+        toast.error(result.error);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete file");
+    } finally {
+      setDeleting(null);
     }
   }
 

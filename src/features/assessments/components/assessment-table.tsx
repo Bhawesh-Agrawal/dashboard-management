@@ -7,7 +7,8 @@ import {
   deleteLocalAssessment,
 } from "@/lib/sync/local-mutations";
 import type { Assessment } from "@prisma/client";
-import { Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { StartFocusTrigger } from "@/features/focus/components/start-focus-trigger";
 import {
   computeCourseGradeSummary,
@@ -201,15 +202,34 @@ function AssessmentRow({
   manualTotalClasses?: number | null;
 }) {
   const [obtained, setObtained] = useState(assessment.obtainedMarks?.toString() || "");
+  const [deleting, setDeleting] = useState(false);
 
   async function handleUpdate(value: string) {
     setObtained(value);
     const num = value ? parseInt(value) : undefined;
     if (num !== undefined && !isNaN(num)) {
-      const updated = await updateAssessment(assessment.id, { obtainedMarks: num });
-      if (updated?.id) {
-        await upsertLocalAssessment(updated);
+      try {
+        const updated = await updateAssessment(assessment.id, { obtainedMarks: num });
+        if (updated?.id) {
+          await upsertLocalAssessment(updated);
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not update marks");
       }
+    }
+  }
+
+  async function handleDelete() {
+    if (deleting) return;
+    if (!confirm("Delete this assessment?")) return;
+    setDeleting(true);
+    try {
+      await deleteAssessment(assessment.id, courseId);
+      await deleteLocalAssessment(assessment.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete assessment");
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -264,19 +284,19 @@ function AssessmentRow({
             courseId={courseId}
             title="Study for this assessment"
           />
-          <form
-            action={async () => {
-              await deleteAssessment(assessment.id, courseId);
-              await deleteLocalAssessment(assessment.id);
-            }}
-            onSubmit={(e) => {
-              if (!confirm("Delete this assessment?")) e.preventDefault();
-            }}
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => void handleDelete()}
+            aria-label="Delete assessment"
+            className="p-1 text-muted-foreground hover:text-destructive disabled:opacity-50 transition-colors"
           >
-            <button type="submit" className="p-1 text-muted-foreground hover:text-destructive transition-colors">
+            {deleting ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
               <Trash2 className="h-3 w-3" />
-            </button>
-          </form>
+            )}
+          </button>
         </>
       )}
     </div>
@@ -294,25 +314,30 @@ function AddAssessmentForm({
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     const formData = new FormData(e.currentTarget);
     const componentType = formData.get("componentType") as string;
 
-    const created = await createAssessment({
-      courseId,
-      componentType: componentType as "minor_assignment" | "mid_sem" | "end_sem",
-      maxMarks: parseInt(formData.get("maxMarks") as string),
-      obtainedMarks: formData.get("obtainedMarks")
-        ? parseInt(formData.get("obtainedMarks") as string)
-        : undefined,
-      date: (formData.get("date") as string) || undefined,
-    });
-    if (created?.id) {
-      await upsertLocalAssessment(created);
+    try {
+      const created = await createAssessment({
+        courseId,
+        componentType: componentType as "minor_assignment" | "mid_sem" | "end_sem",
+        maxMarks: parseInt(formData.get("maxMarks") as string),
+        obtainedMarks: formData.get("obtainedMarks")
+          ? parseInt(formData.get("obtainedMarks") as string)
+          : undefined,
+        date: (formData.get("date") as string) || undefined,
+      });
+      if (created?.id) {
+        await upsertLocalAssessment(created);
+      }
+      onDone();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not add assessment");
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
-    onDone();
   }
 
   return (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { useCreateCourse } from "@/lib/sync/hooks";
 import { COURSE_COLORS } from "@/lib/constants";
 import {
@@ -20,20 +21,25 @@ export function CreateCourseDialog({ semesterId }: { semesterId: string }) {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await createCourseOffline({
-      semesterId,
-      name: formData.get("name") as string,
-      code: (formData.get("code") as string) || undefined,
-      credits: parseInt(formData.get("credits") as string),
-      instructor: (formData.get("instructor") as string) || undefined,
-      color: selectedColor,
-    });
-
-    setLoading(false);
-    setOpen(false);
+    try {
+      await createCourseOffline({
+        semesterId,
+        name: formData.get("name") as string,
+        code: (formData.get("code") as string) || undefined,
+        credits: parseInt(formData.get("credits") as string),
+        instructor: (formData.get("instructor") as string) || undefined,
+        color: selectedColor,
+      });
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create course");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (

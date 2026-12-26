@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { createProject } from "@/features/projects/lib/actions";
 import { upsertLocalProject, syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 import {
@@ -26,22 +27,27 @@ export function CreateProjectDialog({
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    const created = await createProject({
-      domainId: formData.get("domainId") as string,
-      name: formData.get("name") as string,
-      description: (formData.get("description") as string) || undefined,
-      color: (formData.get("color") as string) || undefined,
-    });
-    if (created?.id) {
-      await upsertLocalProject(created);
-      syncDexieAfterServerAction();
+    try {
+      const created = await createProject({
+        domainId: formData.get("domainId") as string,
+        name: formData.get("name") as string,
+        description: (formData.get("description") as string) || undefined,
+        color: (formData.get("color") as string) || undefined,
+      });
+      if (created?.id) {
+        await upsertLocalProject(created);
+        syncDexieAfterServerAction();
+      }
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create project");
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
-    setOpen(false);
   }
 
   return (

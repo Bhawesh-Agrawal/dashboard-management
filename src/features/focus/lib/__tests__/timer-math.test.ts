@@ -81,6 +81,20 @@ describe("Focus timer-math", () => {
     expect(state.accumulatedWorkSeconds).toBe(50 * 60);
   });
 
+  it("counts Pomodoro overtime negatively and preserves full elapsed work seconds", () => {
+    const start = makeBaseState();
+    const overtimeMs = 1_000_000 + 2776 * 1000; // 46m 16s
+    const snap = computeTimerSnapshot(start, overtimeMs);
+
+    expect(snap.phaseElapsedSeconds).toBe(2776);
+    expect(snap.phaseRemainingSeconds).toBe(-1276); // -21m 16s
+    expect(snap.totalWorkSeconds).toBe(2776);
+    expect(snap.isPhaseComplete).toBe(true);
+    expect(snap.progressRatio).toBe(1);
+    expect(formatDurationClock(snap.phaseRemainingSeconds)).toBe("-21:16");
+    expect(formatDurationClock(-3605)).toBe("-1:00:05");
+  });
+
   it("computes Stopwatch count-up accurately", () => {
     const sw = makeBaseState({ mode: "stopwatch" });
     const snap = computeTimerSnapshot(sw, 1_000_000 + 75 * 60_000);

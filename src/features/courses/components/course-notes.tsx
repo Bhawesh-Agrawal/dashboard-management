@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { useCreateNote } from "@/lib/sync/hooks";
 import type { Note } from "@prisma/client";
 
@@ -70,20 +71,25 @@ function AddNoteForm({
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await createNoteOffline({
-      content: formData.get("content") as string,
-      courseId,
-      tags: formData.get("tags")
-        ? (formData.get("tags") as string).split(",").map((t) => t.trim()).filter(Boolean)
-        : [],
-      sourceLink: (formData.get("sourceLink") as string) || undefined,
-    });
-
-    setLoading(false);
-    onDone();
+    try {
+      await createNoteOffline({
+        content: formData.get("content") as string,
+        courseId,
+        tags: formData.get("tags")
+          ? (formData.get("tags") as string).split(",").map((t) => t.trim()).filter(Boolean)
+          : [],
+        sourceLink: (formData.get("sourceLink") as string) || undefined,
+      });
+      onDone();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save note");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (

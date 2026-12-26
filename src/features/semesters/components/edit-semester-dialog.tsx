@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { updateSemester, deleteSemester } from "@/features/semesters/lib/actions";
 import {
   upsertLocalSemester,
@@ -61,34 +62,45 @@ export function EditSemesterDialog({
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    const updated = await updateSemester(semester.id, {
-      name: formData.get("name") as string,
-      startDate: formData.get("startDate") as string,
-      endDate: formData.get("endDate") as string,
-      gradingScale: formData.get("gradingScale") as "ten_point" | "four_point",
-    });
-    if (updated?.id) {
-      await upsertLocalSemester(updated);
-      syncDexieAfterServerAction();
+    try {
+      const updated = await updateSemester(semester.id, {
+        name: formData.get("name") as string,
+        startDate: formData.get("startDate") as string,
+        endDate: formData.get("endDate") as string,
+        gradingScale: formData.get("gradingScale") as "ten_point" | "four_point",
+      });
+      if (updated?.id) {
+        await upsertLocalSemester(updated);
+        syncDexieAfterServerAction();
+      }
+      setOpen(false);
+      router.refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update semester");
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
-    setOpen(false);
-    router.refresh();
   }
 
   async function handleDelete() {
+    if (loading) return;
     if (!confirm("Delete this semester and all its courses?")) return;
     setLoading(true);
-    await deleteSemester(semester.id);
-    await deleteLocalSemester(semester.id);
-    syncDexieAfterServerAction();
-    setLoading(false);
-    setOpen(false);
-    router.push("/semesters");
+    try {
+      await deleteSemester(semester.id);
+      await deleteLocalSemester(semester.id);
+      syncDexieAfterServerAction();
+      setOpen(false);
+      router.push("/semesters");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete semester");
+    } finally {
+      setLoading(false);
+    }
   }
 
   const builtInGrading = defaultGradingConfigForScale(semester.gradingScale);

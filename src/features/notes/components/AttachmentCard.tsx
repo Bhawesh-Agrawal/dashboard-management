@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import {
   FileText,
   Image,
@@ -80,27 +81,42 @@ export function AttachmentCard({ attachment, onRemoved, onView }: AttachmentCard
   const isLink = attachment.type === "LINK";
 
   async function handleRemove() {
+    if (removing) return;
     if (!confirm("Remove this attachment?")) return;
     setRemoving(true);
-    const result = await removeNoteAttachment(attachment.id);
-    if (result.ok) {
-      onRemoved?.();
-    } else {
+    try {
+      const result = await removeNoteAttachment(attachment.id);
+      if (result.ok) {
+        onRemoved?.();
+      } else {
+        setRemoving(false);
+        toast.error(result.error || "Could not remove attachment");
+      }
+    } catch (err) {
       setRemoving(false);
+      toast.error(err instanceof Error ? err.message : "Could not remove attachment");
     }
   }
 
   async function handleSaveTitle() {
+    if (saving) return;
     if (!title.trim() || title === attachment.title) {
       setEditing(false);
       return;
     }
     setSaving(true);
-    const result = await updateNoteAttachment(attachment.id, { title: title.trim() });
-    if (result.ok) {
-      setEditing(false);
+    try {
+      const result = await updateNoteAttachment(attachment.id, { title: title.trim() });
+      if (result.ok) {
+        setEditing(false);
+      } else {
+        toast.error(result.error || "Could not rename attachment");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not rename attachment");
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   }
 
   function handleCancelEdit() {

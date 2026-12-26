@@ -46,11 +46,15 @@ export function BriefScheduleSettings({
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
-      const res = await saveBriefScheduleSettingsAction(form);
-      if (res.success) {
-        toast.success("Brief & reminder schedule saved");
-      } else {
-        toast.error("Failed to save schedule settings");
+      try {
+        const res = await saveBriefScheduleSettingsAction(form);
+        if (res.success) {
+          toast.success("Brief & reminder schedule saved");
+        } else {
+          toast.error("Failed to save schedule settings");
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to save schedule settings");
       }
     });
   }

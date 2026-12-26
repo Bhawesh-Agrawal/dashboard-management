@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { useUpdateCourse } from "@/lib/sync/hooks";
 import { Settings, Calculator } from "lucide-react";
 
@@ -22,24 +23,38 @@ export function AttendanceModeToggle({
   const updateCourseOffline = useUpdateCourse();
 
   async function handleModeChange(newMode: "auto" | "manual") {
+    if (loading) return;
     setLoading(true);
+    const prevMode = currentMode;
     setCurrentMode(newMode);
-    await updateCourseOffline(courseId, {
-      attendanceMode: newMode,
-      manualPresent: newMode === "manual" ? (present ? parseInt(present) : null) : null,
-      manualTotalClasses: newMode === "manual" ? (total ? parseInt(total) : null) : null,
-    });
-    setLoading(false);
+    try {
+      await updateCourseOffline(courseId, {
+        attendanceMode: newMode,
+        manualPresent: newMode === "manual" ? (present ? parseInt(present) : null) : null,
+        manualTotalClasses: newMode === "manual" ? (total ? parseInt(total) : null) : null,
+      });
+    } catch (err) {
+      setCurrentMode(prevMode);
+      toast.error(err instanceof Error ? err.message : "Could not update attendance mode");
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function handleManualUpdate() {
+    if (loading) return;
     setLoading(true);
-    await updateCourseOffline(courseId, {
-      attendanceMode: "manual",
-      manualPresent: present ? parseInt(present) : null,
-      manualTotalClasses: total ? parseInt(total) : null,
-    });
-    setLoading(false);
+    try {
+      await updateCourseOffline(courseId, {
+        attendanceMode: "manual",
+        manualPresent: present ? parseInt(present) : null,
+        manualTotalClasses: total ? parseInt(total) : null,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save manual attendance");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (

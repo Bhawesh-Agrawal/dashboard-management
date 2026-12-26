@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { Calendar, Clock, Star } from "lucide-react";
+import { toast } from "sonner";
 import { useSemesterDetailLocal, useUserPrefsLocal } from "@/lib/sync/read-hooks";
 import { semesterStatus } from "@/features/semesters/lib/status";
 import { getTodayInTimezone } from "@/lib/timezone";
@@ -79,9 +80,13 @@ export function SemesterDetailClient({
                 disabled={pendingActive}
                 onClick={() =>
                   startTransition(async () => {
-                    await setActiveSemester(semester.id);
-                    await setLocalActiveSemester(semester.id);
-                    setIsMarkedActive(true);
+                    try {
+                      await setActiveSemester(semester.id);
+                      await setLocalActiveSemester(semester.id);
+                      setIsMarkedActive(true);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Could not set active semester");
+                    }
                   })
                 }
                 className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent transition-colors disabled:opacity-50"

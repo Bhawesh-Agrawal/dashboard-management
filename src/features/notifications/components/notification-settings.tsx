@@ -39,9 +39,13 @@ export function NotificationSettings() {
         }
         
         startTransition(async () => {
-          const newStatus = await getPushStatus();
-          setStatus(newStatus);
-          toast.success("Successfully enabled push notifications!");
+          try {
+            const newStatus = await getPushStatus();
+            setStatus(newStatus);
+            toast.success("Successfully enabled push notifications!");
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not refresh notification status");
+          }
         });
       } catch (err) {
         console.error(err);

@@ -126,9 +126,8 @@ export function computeTimerSnapshot(
     };
   }
 
-  const phaseRemainingSeconds = Math.max(0, phaseDurationSeconds - phaseElapsedSeconds);
-  const currentWorkContribution =
-    state.phase === "work" ? Math.min(phaseElapsedSeconds, phaseDurationSeconds) : 0;
+  const phaseRemainingSeconds = phaseDurationSeconds - phaseElapsedSeconds;
+  const currentWorkContribution = state.phase === "work" ? phaseElapsedSeconds : 0;
   const totalWorkSeconds = state.accumulatedWorkSeconds + currentWorkContribution;
 
   return {
@@ -136,7 +135,7 @@ export function computeTimerSnapshot(
     phaseDurationSeconds,
     phaseRemainingSeconds,
     totalWorkSeconds,
-    isPhaseComplete: phaseRemainingSeconds === 0 && phaseDurationSeconds > 0,
+    isPhaseComplete: phaseRemainingSeconds <= 0 && phaseDurationSeconds > 0,
     progressRatio:
       phaseDurationSeconds > 0
         ? Math.min(1, phaseElapsedSeconds / phaseDurationSeconds)
@@ -213,14 +212,17 @@ export function resumeTimerState(
 }
 
 export function formatDurationClock(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const hours = Math.floor(safe / 3600);
-  const mins = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  if (hours > 0) {
-    return `${hours}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  }
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  const rounded = Math.trunc(totalSeconds);
+  const negative = rounded < 0;
+  const abs = Math.abs(rounded);
+  const hours = Math.floor(abs / 3600);
+  const mins = Math.floor((abs % 3600) / 60);
+  const secs = abs % 60;
+  const base =
+    hours > 0
+      ? `${hours}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
+      : `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  return negative ? `-${base}` : base;
 }
 
 export function formatMinutesHuman(totalMinutes: number): string {

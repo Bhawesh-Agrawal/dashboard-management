@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, useEffect } from "react";
+import { toast } from "sonner";
 import {
   generateWidgetTokenAction,
   revokeWidgetTokenAction,
@@ -31,10 +32,14 @@ export function WidgetAccessSettings({
   async function handleGenerate() {
     if (!confirm("Generate a new widget token? Any existing token will be revoked.")) return;
     startTransition(async () => {
-      const result = await generateWidgetTokenAction();
-      if (result.token) {
-        setGeneratedToken(result.token);
-        setStatus({ exists: true, lastUsedAt: null });
+      try {
+        const result = await generateWidgetTokenAction();
+        if (result.token) {
+          setGeneratedToken(result.token);
+          setStatus({ exists: true, lastUsedAt: null });
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not generate widget token");
       }
     });
   }
@@ -42,9 +47,13 @@ export function WidgetAccessSettings({
   async function handleRevoke() {
     if (!confirm("Revoke the widget token? The Tasker widget will stop working until you generate a new one.")) return;
     startTransition(async () => {
-      await revokeWidgetTokenAction();
-      setGeneratedToken(null);
-      setStatus({ exists: false, lastUsedAt: null });
+      try {
+        await revokeWidgetTokenAction();
+        setGeneratedToken(null);
+        setStatus({ exists: false, lastUsedAt: null });
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not revoke widget token");
+      }
     });
   }
 

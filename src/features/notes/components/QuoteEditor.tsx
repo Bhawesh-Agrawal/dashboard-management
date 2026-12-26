@@ -19,20 +19,25 @@ export function QuoteEditor({ noteId, initialMeta, onUpdated }: QuoteEditorProps
 
   async function handleSave() {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed || saving) return;
     setSaving(true);
-    const meta: QuoteMeta = { text: trimmed, source: source.trim() || null };
-    const res = await updateCaptureNote(noteId, {
-      content: formatQuoteMarkdown(meta),
-      meta,
-    });
-    setSaving(false);
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
+    try {
+      const meta: QuoteMeta = { text: trimmed, source: source.trim() || null };
+      const res = await updateCaptureNote(noteId, {
+        content: formatQuoteMarkdown(meta),
+        meta,
+      });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Quote updated");
+      onUpdated?.();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update quote");
+    } finally {
+      setSaving(false);
     }
-    toast.success("Quote updated");
-    onUpdated?.();
   }
 
   return (

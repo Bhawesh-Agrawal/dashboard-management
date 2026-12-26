@@ -243,34 +243,46 @@ export function DocumentLibrary({
   async function handleFavorite(id: string) {
     const doc = documents.find((d) => d.id === id);
     if (!doc) return;
-    await favoriteDocumentNote(id, !doc.isFavorite);
-    setDocuments((prev) =>
-      prev.map((d) =>
-        d.id === id ? { ...d, isFavorite: !d.isFavorite } : d
-      )
-    );
+    try {
+      await favoriteDocumentNote(id, !doc.isFavorite);
+      setDocuments((prev) =>
+        prev.map((d) =>
+          d.id === id ? { ...d, isFavorite: !d.isFavorite } : d
+        )
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update favorite");
+    }
   }
 
   async function handleDelete(id: string) {
     if (!confirm("Delete this document?")) return;
-    const result = await deleteDocumentNote(id);
-    if (result.ok) {
-      toast.success("Document deleted");
-      setDocuments((prev) => prev.filter((d) => d.id !== id));
-    } else {
-      toast.error(result.error);
+    try {
+      const result = await deleteDocumentNote(id);
+      if (result.ok) {
+        toast.success("Document deleted");
+        setDocuments((prev) => prev.filter((d) => d.id !== id));
+      } else {
+        toast.error(result.error);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete document");
     }
   }
 
   async function handleView(note: NoteWithDocumentInfo) {
     if (!note.s3Url) return;
-    setSelectedNote(note);
-    if (note.documentType === "PDF") {
-      // Fetch annotations for this note if it's a PDF
-      const annotationsResult = await getAnnotations(note.id);
-      setPdfAnnotations(annotationsResult);
+    try {
+      setSelectedNote(note);
+      if (note.documentType === "PDF") {
+        // Fetch annotations for this note if it's a PDF
+        const annotationsResult = await getAnnotations(note.id);
+        setPdfAnnotations(annotationsResult);
+      }
+      setViewerOpen(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not open document");
     }
-    setViewerOpen(true);
   }
 
   return (

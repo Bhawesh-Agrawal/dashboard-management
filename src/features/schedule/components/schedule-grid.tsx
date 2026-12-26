@@ -14,7 +14,8 @@ import {
 } from "@/lib/sync/local-mutations";
 import { DAY_NAMES } from "@/lib/constants";
 import type { ClassSchedule, ScheduleException } from "@prisma/client";
-import { Plus, X, CalendarOff, Clock } from "lucide-react";
+import { Plus, X, CalendarOff, Clock, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 
 type ScheduleWithExceptions = ClassSchedule & {
   exceptions?: ScheduleException[];
@@ -75,6 +76,7 @@ function ScheduleRow({
 }) {
   const [showException, setShowException] = useState(false);
   const [exceptionLoading, setExceptionLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -83,35 +85,74 @@ function ScheduleRow({
   );
 
   async function handleCancelToday() {
+    if (exceptionLoading || deleting) return;
     setExceptionLoading(true);
-    await createScheduleException({
-      classScheduleId: schedule.id,
-      date: today.toISOString().split("T")[0],
-      type: "cancelled",
-    });
-    setExceptionLoading(false);
-    setShowException(false);
+    try {
+      await createScheduleException({
+        classScheduleId: schedule.id,
+        date: today.toISOString().split("T")[0],
+        type: "cancelled",
+      });
+      setShowException(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not cancel class");
+    } finally {
+      setExceptionLoading(false);
+    }
   }
 
   async function handleRescheduleToday(newStart: string, newEnd: string) {
+    if (exceptionLoading || deleting) return;
     setExceptionLoading(true);
-    await createScheduleException({
-      classScheduleId: schedule.id,
-      date: today.toISOString().split("T")[0],
-      type: "rescheduled",
-      newStartTime: newStart,
-      newEndTime: newEnd,
-    });
-    setExceptionLoading(false);
-    setShowException(false);
+    try {
+      await createScheduleException({
+        classScheduleId: schedule.id,
+        date: today.toISOString().split("T")[0],
+        type: "rescheduled",
+        newStartTime: newStart,
+        newEndTime: newEnd,
+      });
+      setShowException(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not reschedule class");
+    } finally {
+      setExceptionLoading(false);
+    }
   }
 
   async function handleCancelException() {
-    if (!todayException) return;
+    if (!todayException || exceptionLoading || deleting) return;
     setExceptionLoading(true);
-    await deleteScheduleException(todayException.id);
-    setExceptionLoading(false);
-    setShowException(false);
+    try {
+      await deleteScheduleException(todayException.id);
+      setShowException(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not restore class");
+    } finally {
+      setExceptionLoading(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await deleteClassSchedule(schedule.id, courseId);
+      await deleteLocalClassSchedule(schedule.id);
+      syncDexieAfterServerAction();
+      toast.success("Class schedule removed");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not delete class schedule";
+      if (msg.toLowerCase().includes("not found")) {
+        await deleteLocalClassSchedule(schedule.id);
+        syncDexieAfterServerAction();
+        toast.info("Class schedule was already removed");
+      } else {
+        toast.error(msg);
+      }
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -160,21 +201,19 @@ function ScheduleRow({
               <Clock className="h-3.5 w-3.5" />
             )}
           </button>
-          <form
-            action={async () => {
-              await deleteClassSchedule(schedule.id, courseId);
-              await deleteLocalClassSchedule(schedule.id);
-              syncDexieAfterServerAction();
-            }}
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => void handleDelete()}
+            aria-label="Delete class schedule"
+            className="p-1 text-muted-foreground hover:text-destructive disabled:opacity-50 transition-colors"
           >
-            <button
-              type="submit"
-              aria-label="Delete class schedule"
-              className="p-1 text-muted-foreground hover:text-destructive transition-colors"
-            >
+            {deleting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
               <X className="h-3.5 w-3.5" />
-            </button>
-          </form>
+            )}
+          </button>
         </div>
       </div>
 
@@ -286,25 +325,30 @@ function AddScheduleForm({
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    const created = await createClassSchedule({
-      courseId,
-      dayOfWeek: formData.get("dayOfWeek") as ClassSchedule["dayOfWeek"],
-      startTime: formData.get("startTime") as string,
-      endTime: formData.get("endTime") as string,
-      location: (formData.get("location") as string) || undefined,
-      effectiveStartDate: (formData.get("effectiveStartDate") as string) || undefined,
-      effectiveEndDate: (formData.get("effectiveEndDate") as string) || undefined,
-    });
-    if (created?.id) {
-      await upsertLocalClassSchedules([created]);
-      syncDexieAfterServerAction();
+    try {
+      const created = await createClassSchedule({
+        courseId,
+        dayOfWeek: formData.get("dayOfWeek") as ClassSchedule["dayOfWeek"],
+        startTime: formData.get("startTime") as string,
+        endTime: formData.get("endTime") as string,
+        location: (formData.get("location") as string) || undefined,
+        effectiveStartDate: (formData.get("effectiveStartDate") as string) || undefined,
+        effectiveEndDate: (formData.get("effectiveEndDate") as string) || undefined,
+      });
+      if (created?.id) {
+        await upsertLocalClassSchedules([created]);
+        syncDexieAfterServerAction();
+      }
+      onDone();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not add class schedule");
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
-    onDone();
   }
 
   return (
@@ -368,9 +412,10 @@ function AddScheduleForm({
       <button
         type="submit"
         disabled={loading}
-        className="h-9 px-3 rounded-md bg-primary text-primary-foreground text-sm hover:bg-primary/90 disabled:opacity-50"
+        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary text-primary-foreground text-sm hover:bg-primary/90 disabled:opacity-50"
       >
-        {loading ? "..." : "Add"}
+        {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        {loading ? "Adding..." : "Add"}
       </button>
     </form>
   );

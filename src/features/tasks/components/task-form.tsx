@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { useCreateTask } from "@/lib/sync/hooks";
 import {
   Dialog,
@@ -33,18 +34,24 @@ export function CreateTaskDialog({
   const createTaskOffline = useCreateTask();
 
   async function handleSubmit(data: TaskFormData) {
+    if (loading) return;
     setLoading(true);
-    await createTaskOffline({
-      title: data.title,
-      notes: data.notes,
-      dueDate: data.dueDate ? new Date(data.dueDate).toISOString() : undefined,
-      priority: data.priority,
-      courseId: data.courseId || undefined,
-      projectId: data.projectId || undefined,
-      estimatedDuration: data.estimatedDuration,
-    });
-    setLoading(false);
-    setOpen(false);
+    try {
+      await createTaskOffline({
+        title: data.title,
+        notes: data.notes,
+        dueDate: data.dueDate ? new Date(data.dueDate).toISOString() : undefined,
+        priority: data.priority,
+        courseId: data.courseId || undefined,
+        projectId: data.projectId || undefined,
+        estimatedDuration: data.estimatedDuration,
+      });
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create task");
+    } finally {
+      setLoading(false);
+    }
   }
 
   function handleOpenChange(nextOpen: boolean) {

@@ -207,20 +207,24 @@ export function BriefView({
     attemptedEnsureRef.current.add(attemptKey);
 
     startTransition(async () => {
-      const res = await ensureDailyBriefAction(activeKind);
-      if (res.success && res.payload) {
-        setServerBriefs((prev) => ({
-          ...prev,
-          [activeKind]: {
-            kind: activeKind,
-            forDate: res.payload!.forDate,
-            generatedAt: res.payload!.generatedAt,
-            payload: res.payload!,
-          },
-        }));
-        if (!res.alreadyExists) {
-          syncDexieAfterServerAction();
+      try {
+        const res = await ensureDailyBriefAction(activeKind);
+        if (res.success && res.payload) {
+          setServerBriefs((prev) => ({
+            ...prev,
+            [activeKind]: {
+              kind: activeKind,
+              forDate: res.payload!.forDate,
+              generatedAt: res.payload!.generatedAt,
+              payload: res.payload!,
+            },
+          }));
+          if (!res.alreadyExists) {
+            syncDexieAfterServerAction();
+          }
         }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not load brief");
       }
     });
   }, [activeKind, briefs, isLoaded, serverChecked, targetDates]);

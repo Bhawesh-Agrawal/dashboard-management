@@ -73,8 +73,12 @@ export function AIProviderSettings({
 
   function handleTest() {
     startTransition(async () => {
-      const result = await testAiConnectionAction();
-      setStatus(result);
+      try {
+        const result = await testAiConnectionAction();
+        setStatus(result);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not test AI connection");
+      }
     });
   }
 
@@ -83,17 +87,26 @@ export function AIProviderSettings({
     assistantDsaAccess?: boolean;
     aiDailyTokenCap?: number;
   }) {
-    const updated = await updateAiSettingsAction(next);
-    setAssistantEnabled(updated.assistantEnabled);
-    setAssistantDsaAccess(updated.assistantDsaAccess);
-    setDailyCap(updated.aiDailyTokenCap);
-    toast.success("AI settings saved");
+    try {
+      const updated = await updateAiSettingsAction(next);
+      setAssistantEnabled(updated.assistantEnabled);
+      setAssistantDsaAccess(updated.assistantDsaAccess);
+      setDailyCap(updated.aiDailyTokenCap);
+      toast.success("AI settings saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save AI settings");
+    }
   }
 
   async function handleDeleteAll() {
-    const res = await deleteAllConversationsAction();
-    setConfirmClear(false);
-    toast.success(`Deleted ${res.deleted} conversation${res.deleted === 1 ? "" : "s"}`);
+    try {
+      const res = await deleteAllConversationsAction();
+      setConfirmClear(false);
+      toast.success(`Deleted ${res.deleted} conversation${res.deleted === 1 ? "" : "s"}`);
+    } catch (err) {
+      setConfirmClear(false);
+      toast.error(err instanceof Error ? err.message : "Could not delete conversations");
+    }
   }
 
   return (

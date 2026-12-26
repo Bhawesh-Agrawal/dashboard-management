@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { toast } from "sonner";
 import { ArrowLeft } from "lucide-react";
 import { LinkToPicker, type LinkToOption } from "./link-to-picker";
 import { useIsMobile } from "@/lib/use-is-mobile";
@@ -65,21 +66,26 @@ export function TaskForm({
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     const formData = new FormData(e.currentTarget);
 
-    await onSubmit({
-      title: formData.get("title") as string,
-      notes: (formData.get("notes") as string) || undefined,
-      dueDate: (formData.get("dueDate") as string) || undefined,
-      priority: parseInt(formData.get("priority") as string) || 2,
-      courseId: selectedCourseId || undefined,
-      projectId: selectedProjectId || undefined,
-      estimatedDuration: formData.get("estimatedDuration")
-        ? parseInt(formData.get("estimatedDuration") as string)
-        : undefined,
-    });
+    try {
+      await onSubmit({
+        title: formData.get("title") as string,
+        notes: (formData.get("notes") as string) || undefined,
+        dueDate: (formData.get("dueDate") as string) || undefined,
+        priority: parseInt(formData.get("priority") as string) || 2,
+        courseId: selectedCourseId || undefined,
+        projectId: selectedProjectId || undefined,
+        estimatedDuration: formData.get("estimatedDuration")
+          ? parseInt(formData.get("estimatedDuration") as string)
+          : undefined,
+      });
 
-    handleReset();
+      handleReset();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save task");
+    }
   }
 
   const hasLinkTo = courses.length > 0;

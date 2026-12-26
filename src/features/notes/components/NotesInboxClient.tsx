@@ -229,34 +229,47 @@ function NotesInboxClientInner({
   }, [filter, search, refreshInbox, isInitialMountRef]);
 
   async function handlePin(id: string) {
-    const res = await toggleNotePin(id);
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
+    try {
+      const res = await toggleNotePin(id);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(res.isPinned ? "Pinned" : "Unpinned");
+      void refreshInbox();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update pin");
     }
-    toast.success(res.isPinned ? "Pinned" : "Unpinned");
-    void refreshInbox();
   }
 
   async function handleArchive(id: string) {
-    const res = await toggleNoteArchive(id);
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
+    try {
+      const res = await toggleNoteArchive(id);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(res.archived ? "Archived" : "Restored from archive");
+      void refreshInbox();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update archive");
     }
-    toast.success(res.archived ? "Archived" : "Restored from archive");
-    void refreshInbox();
   }
 
   async function handleDelete(id: string) {
-    const res = await deleteNote(id);
-    setConfirmDeleteId(null);
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
+    try {
+      const res = await deleteNote(id);
+      setConfirmDeleteId(null);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Deleted");
+      void refreshInbox();
+    } catch (err) {
+      setConfirmDeleteId(null);
+      toast.error(err instanceof Error ? err.message : "Could not delete note");
     }
-    toast.success("Deleted");
-    void refreshInbox();
   }
 
   async function handleCopy(row: InboxNoteRow) {
@@ -303,24 +316,32 @@ function NotesInboxClientInner({
   async function handleAddTag(id: string) {
     const trimmed = tagInput.trim();
     if (!trimmed) return;
-    const res = await addTagToNote(id, trimmed);
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
+    try {
+      const res = await addTagToNote(id, trimmed);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setTagInput("");
+      setTaggingId(null);
+      toast.success("Tag added");
+      void refreshInbox();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not add tag");
     }
-    setTagInput("");
-    setTaggingId(null);
-    toast.success("Tag added");
-    void refreshInbox();
   }
 
   async function handleConvertToTask(id: string) {
-    const res = await convertNoteToTask(id);
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
+    try {
+      const res = await convertNoteToTask(id);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Task created");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not convert note to task");
     }
-    toast.success("Task created");
   }
 
   return (

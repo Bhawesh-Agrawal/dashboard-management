@@ -2,6 +2,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import { useState, useEffect, useCallback } from "react";
+import { toast } from "sonner";
 import {
   Search,
   FileText,
@@ -87,51 +88,67 @@ export function NotesSidebar({
 
   async function handleCreateFolder() {
     if (!newFolderName.trim()) return;
+    try {
+      const result = await createDocumentFolder({
+        name: newFolderName.trim(),
+        parentId: activeFolderId || undefined,
+      });
 
-    const result = await createDocumentFolder({
-      name: newFolderName.trim(),
-      parentId: activeFolderId || undefined,
-    });
-
-    if (result.ok) {
-      setNewFolderName("");
-      setCreatingFolder(false);
-      await loadRootFolders();
-      // Also reload subfolders if we're inside a folder
-      if (activeFolderId) {
-        const sub = await getDocumentFolders(activeFolderId);
-        setSubfolders((prev) => new Map(prev).set(activeFolderId, sub));
+      if (result.ok) {
+        setNewFolderName("");
+        setCreatingFolder(false);
+        await loadRootFolders();
+        // Also reload subfolders if we're inside a folder
+        if (activeFolderId) {
+          const sub = await getDocumentFolders(activeFolderId);
+          setSubfolders((prev) => new Map(prev).set(activeFolderId, sub));
+        }
+      } else {
+        toast.error(result.error || "Could not create folder");
       }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create folder");
     }
   }
 
   async function handleRenameFolder(folderId: string) {
     if (!editFolderName.trim()) return;
-
-    await updateDocumentFolder(folderId, { name: editFolderName.trim() });
-    setEditingFolder(null);
-    setEditFolderName("");
-    await loadRootFolders();
-    if (activeFolderId) {
+    try {
+      await updateDocumentFolder(folderId, { name: editFolderName.trim() });
+      setEditingFolder(null);
+      setEditFolderName("");
+      await loadRootFolders();
+      if (activeFolderId) {
         const sub = await getDocumentFolders(activeFolderId);
-      setSubfolders((prev) => new Map(prev).set(activeFolderId, sub));
+        setSubfolders((prev) => new Map(prev).set(activeFolderId, sub));
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not rename folder");
     }
   }
 
   async function handleDeleteFolder(folderId: string) {
     if (!confirm("Delete this folder? Notes will be moved to root.")) return;
-    await deleteDocumentFolder(folderId);
-    if (activeFolderId === folderId) {
-      onFolderSelect(null);
+    try {
+      await deleteDocumentFolder(folderId);
+      if (activeFolderId === folderId) {
+        onFolderSelect(null);
+      }
+      await loadRootFolders();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete folder");
     }
-    await loadRootFolders();
   }
 
   async function handlePinFolder(folderId: string) {
     const folder = folders.find((f) => f.id === folderId);
     if (!folder) return;
-    await pinDocumentFolder(folderId, !folder.isPinned);
-    await loadRootFolders();
+    try {
+      await pinDocumentFolder(folderId, !folder.isPinned);
+      await loadRootFolders();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update folder pin");
+    }
   }
 
   function getFolderContextMenu(folder: DocumentFolderWithCount) {

@@ -47,19 +47,23 @@ export function LocationSettings({
   function handleSelect(city: CitySearchResult) {
     const label = [city.name, city.admin1, city.country].filter(Boolean).join(", ");
     startTransition(async () => {
-      const res = await saveWeatherLocationAction({
-        name: label,
-        latitude: city.latitude,
-        longitude: city.longitude,
-      });
-      if (res.success) {
-        setSavedName(label);
-        setSavedCoords({ lat: city.latitude, lon: city.longitude });
-        setResults([]);
-        setQuery("");
-        toast.success(`Weather location saved: ${label}`);
-      } else {
-        toast.error("Failed to save weather location");
+      try {
+        const res = await saveWeatherLocationAction({
+          name: label,
+          latitude: city.latitude,
+          longitude: city.longitude,
+        });
+        if (res.success) {
+          setSavedName(label);
+          setSavedCoords({ lat: city.latitude, lon: city.longitude });
+          setResults([]);
+          setQuery("");
+          toast.success(`Weather location saved: ${label}`);
+        } else {
+          toast.error("Failed to save weather location");
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to save weather location");
       }
     });
   }

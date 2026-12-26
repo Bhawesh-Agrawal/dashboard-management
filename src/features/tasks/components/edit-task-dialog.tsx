@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { useUpdateTask } from "@/lib/sync/hooks";
 import type { TaskWithCourse } from "@/types";
 import {
@@ -34,18 +35,24 @@ export function EditTaskDialog({
   const updateTaskOffline = useUpdateTask();
 
   async function handleSubmit(data: TaskFormData) {
+    if (loading) return;
     setLoading(true);
-    await updateTaskOffline(task.id, {
-      title: data.title,
-      notes: data.notes ?? null,
-      dueDate: data.dueDate ? new Date(data.dueDate).toISOString() : null,
-      priority: data.priority,
-      courseId: data.courseId || null,
-      projectId: data.projectId || null,
-      estimatedDuration: data.estimatedDuration || null,
-    });
-    setLoading(false);
-    setOpen(false);
+    try {
+      await updateTaskOffline(task.id, {
+        title: data.title,
+        notes: data.notes ?? null,
+        dueDate: data.dueDate ? new Date(data.dueDate).toISOString() : null,
+        priority: data.priority,
+        courseId: data.courseId || null,
+        projectId: data.projectId || null,
+        estimatedDuration: data.estimatedDuration || null,
+      });
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update task");
+    } finally {
+      setLoading(false);
+    }
   }
 
   const isControlled = controlledOpen !== undefined;

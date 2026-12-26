@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useOptimistic, useTransition } from "react";
+import { toast } from "sonner";
 import { useCreateTask, useToggleTaskDone } from "@/lib/sync/hooks";
 import type { Task } from "@prisma/client";
 import { TaskForm, type TaskFormData } from "@/features/tasks/components/TaskForm";
@@ -52,15 +53,21 @@ function AddTaskForm({
   const createTaskOffline = useCreateTask();
 
   async function handleSubmit(data: TaskFormData) {
+    if (loading) return;
     setLoading(true);
-    await createTaskOffline({
-      title: data.title,
-      courseId,
-      dueDate: data.dueDate,
-      priority: data.priority,
-    });
-    setLoading(false);
-    onDone();
+    try {
+      await createTaskOffline({
+        title: data.title,
+        courseId,
+        dueDate: data.dueDate,
+        priority: data.priority,
+      });
+      onDone();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not add task");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (

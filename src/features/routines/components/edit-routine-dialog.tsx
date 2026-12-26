@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { useUpdateRoutine, useDeleteRoutine } from "@/lib/sync/hooks";
 import { DAY_NAMES } from "@/lib/constants";
 import {
@@ -34,29 +35,40 @@ export function EditRoutineDialog({
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await updateRoutineOffline(routine.id, {
-      name: formData.get("name") as string,
-      timeOfDay: formData.get("timeOfDay") as "morning" | "afternoon" | "evening" | "anytime",
-      specificTime: (formData.get("specificTime") as string) || null,
-      streakGoal: formData.get("streakGoal")
-        ? parseInt(formData.get("streakGoal") as string)
-        : null,
-      activeDays,
-    });
-
-    setLoading(false);
-    setOpen(false);
+    try {
+      await updateRoutineOffline(routine.id, {
+        name: formData.get("name") as string,
+        timeOfDay: formData.get("timeOfDay") as "morning" | "afternoon" | "evening" | "anytime",
+        specificTime: (formData.get("specificTime") as string) || null,
+        streakGoal: formData.get("streakGoal")
+          ? parseInt(formData.get("streakGoal") as string)
+          : null,
+        activeDays,
+      });
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update routine");
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function handleDelete() {
+    if (loading) return;
     if (!confirm("Delete this routine?")) return;
     setLoading(true);
-    await deleteRoutineOffline(routine.id);
-    setLoading(false);
-    setOpen(false);
+    try {
+      await deleteRoutineOffline(routine.id);
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete routine");
+    } finally {
+      setLoading(false);
+    }
   }
 
   function toggleDay(day: "MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN") {

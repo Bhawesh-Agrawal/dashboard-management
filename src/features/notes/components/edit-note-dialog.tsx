@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { toast } from "sonner";
 import { useUpdateNote, useDeleteNote } from "@/lib/sync/hooks";
 import { getCoursesForPicker } from "@/features/tasks/lib/actions";
 import { getFolders } from "@/features/notes/lib/actions-folders";
@@ -47,26 +48,36 @@ export function EditNoteDialog({
     courseId?: string | null;
     folderId?: string | null;
   }) {
+    if (loading) return;
     setLoading(true);
-
-    await updateNoteOffline(note.id, {
-      content: data.content,
-      tags: data.tags,
-      courseId: data.courseId ?? note.courseId,
-      sourceLink: data.sourceLink,
-      folderId: data.folderId,
-    });
-
-    setLoading(false);
-    setOpen(false);
+    try {
+      await updateNoteOffline(note.id, {
+        content: data.content,
+        tags: data.tags,
+        courseId: data.courseId ?? note.courseId,
+        sourceLink: data.sourceLink,
+        folderId: data.folderId,
+      });
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update note");
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function handleDelete() {
+    if (loading) return;
     if (!confirm("Delete this note?")) return;
     setLoading(true);
-    await deleteNoteOffline(note.id);
-    setLoading(false);
-    setOpen(false);
+    try {
+      await deleteNoteOffline(note.id);
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete note");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (

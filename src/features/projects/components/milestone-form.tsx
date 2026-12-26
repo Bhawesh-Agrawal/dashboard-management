@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { createMilestone } from "@/features/projects/lib/actions";
 import { upsertLocalMilestone } from "@/lib/sync/local-mutations";
 
@@ -11,15 +12,20 @@ export function MilestoneForm({ projectId }: { projectId: string }) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || loading) return;
     setLoading(true);
-    const created = await createMilestone({ projectId, name: name.trim(), weight });
-    if (created?.id) {
-      await upsertLocalMilestone(created);
+    try {
+      const created = await createMilestone({ projectId, name: name.trim(), weight });
+      if (created?.id) {
+        await upsertLocalMilestone(created);
+      }
+      setName("");
+      setWeight(10);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not add milestone");
+    } finally {
+      setLoading(false);
     }
-    setName("");
-    setWeight(10);
-    setLoading(false);
   }
 
   return (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { createSemester } from "@/features/semesters/lib/actions";
 import { upsertLocalSemester, syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 import {
@@ -18,22 +19,27 @@ export function CreateSemesterDialog() {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    const created = await createSemester({
-      name: formData.get("name") as string,
-      startDate: formData.get("startDate") as string,
-      endDate: formData.get("endDate") as string,
-      gradingScale: formData.get("gradingScale") as "ten_point" | "four_point",
-    });
-    if (created?.id) {
-      await upsertLocalSemester(created);
-      syncDexieAfterServerAction();
+    try {
+      const created = await createSemester({
+        name: formData.get("name") as string,
+        startDate: formData.get("startDate") as string,
+        endDate: formData.get("endDate") as string,
+        gradingScale: formData.get("gradingScale") as "ten_point" | "four_point",
+      });
+      if (created?.id) {
+        await upsertLocalSemester(created);
+        syncDexieAfterServerAction();
+      }
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create semester");
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
-    setOpen(false);
   }
 
   return (

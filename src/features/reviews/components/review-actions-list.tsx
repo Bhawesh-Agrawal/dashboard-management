@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 import { completeActionItem } from "../lib/actions";
 import type { ActionItem } from "../lib/types";
 import { cn } from "@/lib/utils";
@@ -36,7 +37,16 @@ export function ReviewActionsList({
     if (completed.has(index)) return;
     startTransition(async () => {
       setCompleted((prev) => new Set(prev).add(index));
-      await completeActionItem(reviewId, index);
+      try {
+        await completeActionItem(reviewId, index);
+      } catch (err) {
+        setCompleted((prev) => {
+          const next = new Set(prev);
+          next.delete(index);
+          return next;
+        });
+        toast.error(err instanceof Error ? err.message : "Could not complete action item");
+      }
     });
   }
 

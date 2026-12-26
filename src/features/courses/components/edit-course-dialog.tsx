@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { useUpdateCourse, useDeleteCourse } from "@/lib/sync/hooks";
 import { COURSE_COLORS } from "@/lib/constants";
 import {
@@ -63,29 +64,40 @@ export function EditCourseDialog({
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    await updateCourseOffline(course.id, {
-      name: formData.get("name") as string,
-      code: (formData.get("code") as string) || null,
-      credits: parseInt(formData.get("credits") as string) || 3,
-      instructor: (formData.get("instructor") as string) || null,
-      color: (formData.get("color") as string) || null,
-      targetGrade: (formData.get("targetGrade") as string) || null,
-    });
-
-    setLoading(false);
-    setOpen(false);
+    try {
+      await updateCourseOffline(course.id, {
+        name: formData.get("name") as string,
+        code: (formData.get("code") as string) || null,
+        credits: parseInt(formData.get("credits") as string) || 3,
+        instructor: (formData.get("instructor") as string) || null,
+        color: (formData.get("color") as string) || null,
+        targetGrade: (formData.get("targetGrade") as string) || null,
+      });
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update course");
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function handleDelete() {
+    if (loading) return;
     if (!confirm("Delete this course and all its data?")) return;
     setLoading(true);
-    await deleteCourseOffline(course.id);
-    setLoading(false);
-    setOpen(false);
-    router.push(`/semesters/${course.semesterId}`);
+    try {
+      await deleteCourseOffline(course.id);
+      setOpen(false);
+      router.push(`/semesters/${course.semesterId}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete course");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (

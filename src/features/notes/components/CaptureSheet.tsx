@@ -202,13 +202,22 @@ export function CaptureSheet({
       };
     }
 
-    const result = await createCaptureNote({
-      kind,
-      title: payloadTitle,
-      content: payloadContent,
-      sourceLink: payloadSourceLink,
-      meta: payloadMeta,
-    });
+    let result;
+    try {
+      result = await createCaptureNote({
+        kind,
+        title: payloadTitle,
+        content: payloadContent,
+        sourceLink: payloadSourceLink,
+        meta: payloadMeta,
+      });
+    } catch {
+      setSaving(false);
+      saveCaptureDraft({ kind, text: trimmed, title: title || undefined, source: quoteSource || undefined });
+      setSaveError("Not saved, tap to retry");
+      toast.error("Connection lost — draft kept locally");
+      return;
+    }
 
     setSaving(false);
 

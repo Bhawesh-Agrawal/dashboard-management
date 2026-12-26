@@ -64,7 +64,10 @@ export function FocusTodayCard({
             isRunning && activeTimer
               ? activeTimer.status === "paused"
                 ? "Paused"
-                : "Focusing"
+                : activeTimer.mode === "pomodoro" &&
+                    (snapshot?.phaseRemainingSeconds ?? 0) < 0
+                  ? "Overtime"
+                  : "Focusing"
               : "Today"
           }
           valueText={

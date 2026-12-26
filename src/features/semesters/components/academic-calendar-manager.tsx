@@ -289,10 +289,14 @@ export function AcademicCalendarManager({
   async function handleIcsFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    const res = parseIcsAllDayEvents(text);
-    applyParsedRows(res.entries);
-    setParseWarnings(res.warnings);
+    try {
+      const text = await file.text();
+      const res = parseIcsAllDayEvents(text);
+      applyParsedRows(res.entries);
+      setParseWarnings(res.warnings);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not read ICS file");
+    }
   }
 
   function updateReviewRow(id: string, patch: Partial<ParsedCalendarEntry>) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { updateProject, deleteProject } from "@/features/projects/lib/actions";
 import { upsertLocalProject, deleteLocalProject } from "@/lib/sync/local-mutations";
 import {
@@ -27,28 +28,41 @@ export function EditProjectDialog({ project }: { project: ProjectData }) {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     const formData = new FormData(e.currentTarget);
 
-    const updated = await updateProject(project.id, {
-      name: formData.get("name") as string,
-      description: (formData.get("description") as string) || undefined,
-      color: (formData.get("color") as string) || undefined,
-      status: formData.get("status") as "active" | "completed" | "archived",
-    });
-    if (updated?.id) {
-      await upsertLocalProject(updated);
+    try {
+      const updated = await updateProject(project.id, {
+        name: formData.get("name") as string,
+        description: (formData.get("description") as string) || undefined,
+        color: (formData.get("color") as string) || undefined,
+        status: formData.get("status") as "active" | "completed" | "archived",
+      });
+      if (updated?.id) {
+        await upsertLocalProject(updated);
+      }
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update project");
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
-    setOpen(false);
   }
 
   async function handleDelete() {
+    if (loading) return;
     if (!confirm("Delete this project? Tasks will be unlinked but not deleted.")) return;
-    await deleteProject(project.id);
-    await deleteLocalProject(project.id);
-    setOpen(false);
+    setLoading(true);
+    try {
+      await deleteProject(project.id);
+      await deleteLocalProject(project.id);
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete project");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 import { searchAction } from "@/features/search/lib/actions";
 import type { SearchResult } from "@/features/search/lib/queries";
 import { SearchResults } from "@/features/search/components/search-results";
@@ -20,9 +21,13 @@ export function SearchClient() {
     }
 
     startSearchTransition(async () => {
-      const searchResults = await searchAction(searchQuery);
-      setResults(searchResults);
-      setHasSearched(true);
+      try {
+        const searchResults = await searchAction(searchQuery);
+        setResults(searchResults);
+        setHasSearched(true);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Search failed");
+      }
     });
   }
 

@@ -389,17 +389,26 @@ export function FocusView({ data }: { data: FocusPageData }) {
       ? snapshot.progressRatio
       : data.todaySummary.goalPercent / 100;
 
+  const isOvertime =
+    Boolean(activeTimer && snapshot) &&
+    activeTimer?.mode === "pomodoro" &&
+    (snapshot?.phaseRemainingSeconds ?? 0) < 0;
+
   const phaseLabel = !activeTimer
     ? mode === "pomodoro"
       ? `Pomodoro · ${settings.pomodoroWorkMin}m`
       : "Stopwatch"
     : activeTimer.mode === "stopwatch"
       ? "Stopwatch · Focusing"
-      : activeTimer.phase === "work"
-        ? `Focus Block #${activeTimer.completedCycles + 1}`
-        : activeTimer.phase === "short_break"
-          ? "Short Break"
-          : "Long Break";
+      : isOvertime
+        ? activeTimer.phase === "work"
+          ? `Overtime · Block #${activeTimer.completedCycles + 1}`
+          : "Break Overtime"
+        : activeTimer.phase === "work"
+          ? `Focus Block #${activeTimer.completedCycles + 1}`
+          : activeTimer.phase === "short_break"
+            ? "Short Break"
+            : "Long Break";
 
   return (
     <div className="space-y-6">

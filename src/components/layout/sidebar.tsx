@@ -9,12 +9,14 @@ import { DailyNoteButton } from "@/features/notes/components/DailyNoteButton";
 import { LogoutButton } from "@/components/shared/logout-button";
 import { useState } from "react";
 import { getNavItems } from "@/config/navigation";
+import { usePdfWorkspaceOptional } from "@/features/pdf-workspace";
 
 const sidebarItems = getNavItems("sidebar");
 
 export function Sidebar() {
   const pathname = usePathname();
   const { isSyncing, pullAll } = useSync();
+  const pdfWorkspace = usePdfWorkspaceOptional();
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   async function handleSync() {
@@ -51,6 +53,7 @@ export function Sidebar() {
             <Link
               key={item.href}
               href={item.href}
+              onClick={() => pdfWorkspace?.activateApp()}
               className={cn(
                 "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
                 isActive

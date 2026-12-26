@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUserId } from "@/lib/auth";
 import { ownerWhere } from "@/lib/owner-scoping";
 import { deleteFile } from "@/lib/s3/actions";
-import { getPresignedUrl } from "@/lib/s3/client";
+import { getPresignedUrl, getUploadUrl } from "@/lib/s3/client";
 import { generateSemanticLinks } from "./semantic-links";
 import { createExplicitLink as createLink, removeLink as deleteLink } from "./semantic-links";
 import { addNoteAttachment, removeNoteAttachment } from "./actions-attachments";
@@ -367,3 +367,86 @@ export async function getFileViewUrl(
 
 /** @deprecated Use getFileViewUrl instead */
 export const getPdfViewUrl = getFileViewUrl;
+
+/**
+ * Generate a short-lived presigned PUT URL for saving an edited PDF back to S3.
+ * Always verifies ownership of the target object key or owning note.
+ */
+export async function getPdfSaveUrl(
+  noteId: string,
+  attachmentId?: string,
+  directS3Key?: string
+): Promise<{ ok: true; data: { url: string; s3Key: string } } | { ok: false; error: string }> {
+  try {
+    const userId = await getCurrentUserId();
+
+    let s3Key: string | null = null;
+
+    if (directS3Key) {
+      if (directS3Key.startsWith(`${userId}/`)) {
+        s3Key = directS3Key;
+      } else {
+        // Verify ownership via Note or FileAttachment records when key is not user-prefixed
+        const [ownedNote, ownedFile] = await Promise.all([
+          prisma.note.findFirst({
+            where: { userId, s3Key: directS3Key },
+            select: { s3Key: true },
+          }),
+          prisma.fileAttachment.findFirst({
+            where: {
+              key: directS3Key,
+              OR: [
+                { userId },
+                { semester: { userId } },
+                { course: { semester: { userId } } },
+              ],
+            },
+            select: { key: true },
+          }),
+        ]);
+        if (ownedNote?.s3Key) {
+          s3Key = ownedNote.s3Key;
+        } else if (ownedFile?.key) {
+          s3Key = ownedFile.key;
+        } else {
+          return { ok: false, error: "Access denied" };
+        }
+      }
+    } else if (attachmentId) {
+      const note = await prisma.note.findUnique({
+        where: { id: noteId },
+        select: { userId: true },
+      });
+      if (!note) return { ok: false, error: "Note not found" };
+      if (note.userId !== userId) return { ok: false, error: "Access denied" };
+
+      const attachment = await prisma.noteAttachment.findUnique({
+        where: { id: attachmentId },
+        select: { s3Key: true, noteId: true },
+      });
+      if (!attachment || attachment.noteId !== noteId) {
+        return { ok: false, error: "Attachment not found" };
+      }
+      s3Key = attachment.s3Key;
+    } else {
+      const note = await prisma.note.findUnique({
+        where: { id: noteId },
+        select: { userId: true, s3Key: true },
+      });
+      if (!note) return { ok: false, error: "Note not found" };
+      if (note.userId !== userId) return { ok: false, error: "Access denied" };
+      s3Key = note.s3Key;
+    }
+
+    if (!s3Key) {
+      return { ok: false, error: "No file attached" };
+    }
+
+    const url = await getUploadUrl(s3Key, "application/pdf", 300);
+    return { ok: true, data: { url, s3Key } };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error("Failed to generate PDF save URL:", message);
+    return { ok: false, error: "Failed to generate save URL" };
+  }
+}

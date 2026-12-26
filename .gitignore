@@ -42,3 +42,6 @@ sa_key.json
 next-env.d.ts
 
 /app/generated/prisma
+
+# Local pdfcraft-web static bundle (served from Portainer via /pdfcraft proxy in prod)
+/public/pdfcraft/

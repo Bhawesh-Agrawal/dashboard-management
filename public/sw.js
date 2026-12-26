@@ -184,7 +184,9 @@ self.addEventListener("fetch", (event) => {
     url.pathname.endsWith(".woff2") ||
     url.pathname.endsWith(".woff") ||
     url.pathname.endsWith(".ttf") ||
-    url.pathname.startsWith("/pdfjs/")
+    url.pathname.endsWith(".wasm") ||
+    url.pathname.startsWith("/pdfjs/") ||
+    (url.pathname.startsWith("/pdfcraft/") && !url.pathname.endsWith("/index.html") && !url.pathname.includes("/models/"))
   ) {
     event.respondWith(
       caches.match(request).then((cachedResponse) => {

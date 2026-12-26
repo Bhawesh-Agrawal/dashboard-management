@@ -11,6 +11,7 @@ const PdfViewerModal = dynamic(
 import { convertDocxToMarkdown } from "../lib/actions-convert";
 import { getFileViewUrl } from "../lib/actions";
 import { getCachedDocumentBlobUrl } from "@/lib/pdf/offline-cache";
+import { usePdfWorkspaceOptional } from "@/features/pdf-workspace";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import type { NoteAnnotation } from "@prisma/client";
@@ -39,11 +40,37 @@ export function FileViewerModal({
   annotations,
 }: FileViewerModalProps) {
   const router = useRouter();
+  const pdfWorkspace = usePdfWorkspaceOptional();
   const [isConverting, setIsConverting] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [viewUrl, setViewUrl] = useState<string | null>(null);
   const [isLoadingUrl, setIsLoadingUrl] = useState(false);
   const [urlError, setUrlError] = useState<string | null>(null);
+
+  // On desktop workspace viewports, open PDFs as persistent in-app tabs instead of an overlay modal
+  useEffect(() => {
+    if (
+      !open ||
+      !note ||
+      !note.s3Url ||
+      note.documentType !== "PDF" ||
+      !pdfWorkspace?.isDesktopWorkspace
+    ) {
+      return;
+    }
+
+    const opened = pdfWorkspace.openPdfTab({
+      noteId: note.id,
+      s3Key: note.s3Key ?? undefined,
+      s3Url: note.s3Url,
+      title: note.title || note.fileName || "Untitled",
+      fileName: note.fileName ?? undefined,
+      annotations,
+    });
+    if (opened) {
+      onOpenChange(false);
+    }
+  }, [open, note, annotations, pdfWorkspace, onOpenChange]);
 
   // Reset state when note changes
   useEffect(() => {
@@ -91,8 +118,11 @@ export function FileViewerModal({
   // If there's no note or URL, don't render anything
   if (!note || !note.s3Url) return null;
 
-  // Render PDF using the advanced PdfViewerModal
+  // Render PDF using the advanced PdfViewerModal (mobile / fallback when outside desktop workspace)
   if (note.documentType === "PDF") {
+    if (pdfWorkspace?.isDesktopWorkspace) {
+      return null;
+    }
     return (
       <PdfViewerModal
         open={open}

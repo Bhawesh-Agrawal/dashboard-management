@@ -23,7 +23,8 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/manifest") ||
     pathname.startsWith("/icons") ||
     pathname === "/offline.html" ||
-    pathname === "/offline"
+    pathname === "/offline" ||
+    pathname.startsWith("/pdfcraft/")
   ) {
     return supabaseResponse;
   }
@@ -142,11 +143,12 @@ export const config = {
      * - icons/*
      * - offline.html / offline
      * - pdfjs/* (PDF.js workers, cmaps, standard fonts)
+     * - pdfcraft/* (PdfCraft WASM static assets & proxy)
      * - /api/health
      * - /api/cron/*
      * - /api/notifications/trigger
      * - /api/widget/*
      */
-    "/((?!_next/static|_next/image|favicon\\.ico|sw\\.js|manifest|icons|offline|pdfjs/|api/health$|api/cron/|api/notifications/trigger$|api/widget/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico|sw\\.js|manifest|icons|offline|pdfjs/|pdfcraft/|api/health$|api/cron/|api/notifications/trigger$|api/widget/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

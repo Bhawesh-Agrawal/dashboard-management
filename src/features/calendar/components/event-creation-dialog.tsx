@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useCreateEvent, useUpdateEvent } from "@/lib/sync/hooks";
 import { X, CalendarDays, Clock, MapPin, Repeat, Calendar } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,17 @@ import {
   localWallTimeToInstant,
 } from "@/lib/timezone";
 import { toDateStr } from "@/features/calendar/lib/date-utils";
+import {
+  DEFAULT_DURATION_MINUTES,
+  addMinutesToWallTime,
+  diffWallTimeMinutes,
+  ensureWallEndNotBeforeStart,
+  formatDurationLabel,
+  isValidWallTime,
+  matchDurationPreset,
+  recomputeWallEndForStartChange,
+} from "@/lib/time-range";
+import { DurationPresetPicker } from "@/components/shared/duration-preset-picker";
 import {
   attachTravelMetadataToEventAction,
   getDocumentLibraryChoicesAction,
@@ -107,6 +118,11 @@ export function EventCreationDialog({
   const [docChoices, setDocChoices] = useState<DocumentLibraryChoice[]>([]);
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
   const [travelLoaded, setTravelLoaded] = useState(false);
+  const [selectedDuration, setSelectedDuration] = useState<number | null>(
+    DEFAULT_DURATION_MINUTES
+  );
+  const [endTimeError, setEndTimeError] = useState<string | null>(null);
+  const endInputRef = useRef<HTMLInputElement>(null);
   const [formData, setFormData] = useState<EventFormData>({
     title: "",
     dateTime: "",
@@ -134,6 +150,11 @@ export function EventCreationDialog({
         ? isoToWallTime(eventToEdit.recurrenceEnd, userTimezone).slice(0, 10)
         : "";
 
+      const matched = matchDurationPreset(
+        diffWallTimeMinutes(startWall, endWall)
+      );
+      setSelectedDuration(matched === "custom" ? null : matched);
+      setEndTimeError(null);
       setFormData({
         title: eventToEdit.title,
         dateTime: startWall,
@@ -168,13 +189,16 @@ export function EventCreationDialog({
 
     const now = selectedDate || new Date();
     const dateStr = toDateStr(now);
+    const defaultStart = `${dateStr}T09:00`;
     setIsTravel(false);
     setSelectedNoteIds([]);
     setTravelLoaded(false);
+    setSelectedDuration(DEFAULT_DURATION_MINUTES);
+    setEndTimeError(null);
     setFormData({
       title: "",
-      dateTime: `${dateStr}T09:00`,
-      endTime: `${dateStr}T10:00`,
+      dateTime: defaultStart,
+      endTime: addMinutesToWallTime(defaultStart, DEFAULT_DURATION_MINUTES),
       location: "",
       notes: "",
       recurrence: "none",
@@ -206,9 +230,94 @@ export function EventCreationDialog({
     }
   }
 
+  function handleStartChange(nextStart: string) {
+    setEndTimeError(null);
+    setFormData((prev) => {
+      const nextEnd = recomputeWallEndForStartChange(
+        prev.dateTime,
+        prev.endTime,
+        nextStart,
+        selectedDuration
+      );
+      const nextStartDate = nextStart.slice(0, 10);
+      const nextRecurrenceEnd =
+        prev.recurrenceEnd && nextStartDate && prev.recurrenceEnd < nextStartDate
+          ? nextStartDate
+          : prev.recurrenceEnd;
+      return {
+        ...prev,
+        dateTime: nextStart,
+        endTime: nextEnd,
+        recurrenceEnd: nextRecurrenceEnd,
+      };
+    });
+  }
+
+  function handleEndChange(nextEnd: string) {
+    setFormData((prev) => ({ ...prev, endTime: nextEnd }));
+    if (!nextEnd) {
+      setSelectedDuration(null);
+      setEndTimeError(null);
+      return;
+    }
+    const diff = diffWallTimeMinutes(formData.dateTime, nextEnd);
+    if (diff === null) {
+      setEndTimeError(null);
+      return;
+    }
+    if (diff < 0) {
+      setSelectedDuration(null);
+      setEndTimeError("End date & time cannot be before start.");
+      return;
+    }
+    setEndTimeError(null);
+    const matched = matchDurationPreset(diff);
+    setSelectedDuration(matched === "custom" ? null : matched);
+  }
+
+  function handleEndBlur() {
+    if (!formData.dateTime || !formData.endTime) return;
+    if (!isValidWallTime(formData.dateTime) || !isValidWallTime(formData.endTime)) {
+      return;
+    }
+    const clampedEnd = ensureWallEndNotBeforeStart(formData.dateTime, formData.endTime);
+    if (clampedEnd !== formData.endTime) {
+      setFormData((prev) => ({ ...prev, endTime: clampedEnd }));
+      setSelectedDuration(null);
+      setEndTimeError(null);
+    }
+  }
+
+  function handleDurationPreset(minutes: number) {
+    setSelectedDuration(minutes);
+    setEndTimeError(null);
+    setFormData((prev) => ({
+      ...prev,
+      endTime: isValidWallTime(prev.dateTime)
+        ? addMinutesToWallTime(prev.dateTime, minutes)
+        : prev.endTime,
+    }));
+  }
+
+  function handleCustomDuration() {
+    setSelectedDuration(null);
+    setEndTimeError(null);
+    endInputRef.current?.focus();
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!formData.title.trim() || !formData.dateTime) return;
+
+    const endDiff = formData.endTime
+      ? diffWallTimeMinutes(formData.dateTime, formData.endTime)
+      : null;
+    if (endDiff !== null && endDiff < 0) {
+      setFormData((prev) => ({ ...prev, endTime: prev.dateTime }));
+      setEndTimeError("End was adjusted to match start time. Review and save.");
+      endInputRef.current?.focus();
+      return;
+    }
 
     setLoading(true);
     try {
@@ -219,8 +328,11 @@ export function EventCreationDialog({
           : null;
 
       const isoDateTime = wallTimeToIso(formData.dateTime, userTimezone);
-      const isoEndTime = formData.endTime
-        ? wallTimeToIso(formData.endTime, userTimezone)
+      const safeEndWall = formData.endTime
+        ? ensureWallEndNotBeforeStart(formData.dateTime, formData.endTime)
+        : "";
+      const isoEndTime = safeEndWall
+        ? wallTimeToIso(safeEndWall, userTimezone)
         : undefined;
 
       if (eventToEdit) {
@@ -288,6 +400,23 @@ export function EventCreationDialog({
 
   if (!open) return null;
 
+  const currentDiffMinutes =
+    formData.dateTime && formData.endTime
+      ? diffWallTimeMinutes(formData.dateTime, formData.endTime)
+      : null;
+  const isCustomDuration =
+    selectedDuration === null &&
+    currentDiffMinutes !== null &&
+    currentDiffMinutes >= 0;
+  const durationSummary =
+    currentDiffMinutes !== null && currentDiffMinutes >= 0
+      ? currentDiffMinutes === 0
+        ? "0 min (Custom)"
+        : selectedDuration !== null
+          ? formatDurationLabel(selectedDuration)
+          : `${formatDurationLabel(currentDiffMinutes)} · Custom`
+      : null;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/40 backdrop-blur-sm"
@@ -295,7 +424,7 @@ export function EventCreationDialog({
     >
       <div
         className={cn(
-          "w-full max-w-md rounded-2xl border bg-card shadow-2xl",
+          "w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border bg-card shadow-2xl",
           "animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200"
         )}
         onClick={(e) => e.stopPropagation()}
@@ -336,31 +465,64 @@ export function EventCreationDialog({
           </div>
 
           {/* Date & Time */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-medium text-muted-foreground mb-1 block">
-                <Calendar className="h-3 w-3 inline mr-1" />
-                Start
-              </label>
-              <input
-                type="datetime-local"
-                value={formData.dateTime}
-                onChange={(e) => setFormData(prev => ({ ...prev, dateTime: e.target.value }))}
-                className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm"
-              />
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="event-start-input"
+                  className="text-xs font-medium text-muted-foreground mb-1 block"
+                >
+                  <Calendar className="h-3 w-3 inline mr-1" />
+                  Start
+                </label>
+                <input
+                  id="event-start-input"
+                  type="datetime-local"
+                  value={formData.dateTime}
+                  onChange={(e) => handleStartChange(e.target.value)}
+                  className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="event-end-input"
+                  className="text-xs font-medium text-muted-foreground mb-1 block"
+                >
+                  <Clock className="h-3 w-3 inline mr-1" />
+                  End
+                </label>
+                <input
+                  id="event-end-input"
+                  ref={endInputRef}
+                  type="datetime-local"
+                  min={formData.dateTime || undefined}
+                  value={formData.endTime}
+                  onChange={(e) => handleEndChange(e.target.value)}
+                  onBlur={handleEndBlur}
+                  aria-invalid={endTimeError ? true : undefined}
+                  className={cn(
+                    "w-full h-10 rounded-lg border bg-background px-3 text-sm",
+                    endTimeError ? "border-destructive" : "border-input"
+                  )}
+                />
+              </div>
             </div>
-            <div>
-              <label className="text-xs font-medium text-muted-foreground mb-1 block">
-                <Clock className="h-3 w-3 inline mr-1" />
-                End
-              </label>
-              <input
-                type="datetime-local"
-                value={formData.endTime}
-                onChange={(e) => setFormData(prev => ({ ...prev, endTime: e.target.value }))}
-                className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm"
-              />
-            </div>
+
+            {endTimeError && (
+              <p className="text-xs text-destructive" role="alert">
+                {endTimeError}
+              </p>
+            )}
+
+            <DurationPresetPicker
+              label="Duration"
+              selectedMinutes={selectedDuration}
+              isCustomActive={isCustomDuration}
+              summaryText={durationSummary}
+              onSelectPreset={handleDurationPreset}
+              onSelectCustom={handleCustomDuration}
+              disabled={!formData.dateTime}
+            />
           </div>
 
           {/* Location */}
@@ -427,6 +589,7 @@ export function EventCreationDialog({
                 </label>
                 <input
                   type="date"
+                  min={formData.dateTime ? formData.dateTime.slice(0, 10) : undefined}
                   value={formData.recurrenceEnd}
                   onChange={(e) => setFormData(prev => ({ ...prev, recurrenceEnd: e.target.value }))}
                   className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm"

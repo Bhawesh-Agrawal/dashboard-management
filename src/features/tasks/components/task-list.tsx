@@ -8,6 +8,7 @@ import { EditTaskDialog } from "./edit-task-dialog";
 import { TaskLinkBadge } from "./task-link-badge";
 import type { LinkToOption } from "./link-to-picker";
 import { SwipeToReveal } from "@/components/shared/swipe-to-reveal";
+import { formatDurationShort } from "@/lib/time-range";
 import { StartFocusTrigger } from "@/features/focus/components/start-focus-trigger";
 
 export function TaskList({
@@ -151,11 +152,15 @@ function TaskRow({
                 {optimisticTask.priority === 1 && (
                   <span className="text-xs text-destructive font-medium">High</span>
                 )}
+                {optimisticTask.scheduledStart && (
+                  <span className="text-[0.625rem] text-muted-foreground tabular-nums">
+                    {optimisticTask.scheduledStart}
+                    {optimisticTask.scheduledEnd ? `–${optimisticTask.scheduledEnd}` : ""}
+                  </span>
+                )}
                 {optimisticTask.estimatedDuration && (
                   <span className="text-[0.625rem] text-muted-foreground">
-                    {optimisticTask.estimatedDuration < 60
-                      ? `${optimisticTask.estimatedDuration}m`
-                      : `${Math.floor(optimisticTask.estimatedDuration / 60)}h`}
+                    {formatDurationShort(optimisticTask.estimatedDuration)}
                   </span>
                 )}
               </div>

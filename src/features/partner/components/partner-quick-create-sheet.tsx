@@ -1,8 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Calendar, CheckCircle2, Clock, Flame, Loader2, Repeat, X } from "lucide-react";
 import { toast } from "sonner";
+import { DurationPresetPicker } from "@/components/shared/duration-preset-picker";
+import {
+  DEFAULT_DURATION_MINUTES,
+  addMinutesToClockTime,
+  diffClockMinutes,
+  ensureClockEndNotBeforeStart,
+  formatDurationLabel,
+  matchDurationPreset,
+  recomputeClockEndForStartChange,
+} from "@/lib/time-range";
 import { addDaysToDateStr, formatDateOnly, getTodayInTimezone } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 import type { CreatePartnerRoutineInput, CreatePartnerTaskInput } from "../lib/use-partner-sync";
@@ -70,9 +80,7 @@ function PartnerQuickCreateSheetInner({
   const initialEndHour = (() => {
     if (editingTask?.scheduledEnd) return editingTask.scheduledEnd;
     if (!initialHour) return "";
-    const [h, m] = initialHour.split(":").map(Number);
-    if (!Number.isFinite(h)) return "";
-    return `${String(Math.min(23, h + 1)).padStart(2, "0")}:${String(m || 0).padStart(2, "0")}`;
+    return addMinutesToClockTime(initialHour, editingTask?.estimatedDuration ?? DEFAULT_DURATION_MINUTES).time;
   })();
 
   const [kind, setKind] = useState<QuickCreateKind>(resolvedInitialKind);
@@ -91,6 +99,18 @@ function PartnerQuickCreateSheetInner({
     editingTask?.scheduledStart ?? initialHour ?? ""
   );
   const [scheduledEnd, setScheduledEnd] = useState<string>(initialEndHour);
+  const [estimatedDuration, setEstimatedDuration] = useState<number | null>(() => {
+    if (editingTask?.estimatedDuration) return editingTask.estimatedDuration;
+    if (editingTask?.scheduledStart && editingTask?.scheduledEnd) {
+      const diff = diffClockMinutes(editingTask.scheduledStart, editingTask.scheduledEnd);
+      if (diff !== null && diff > 0) return diff;
+    }
+    if (initialHour) return DEFAULT_DURATION_MINUTES;
+    return null;
+  });
+  const [endTimeError, setEndTimeError] = useState<string | null>(null);
+  const [clampedHint, setClampedHint] = useState<string | null>(null);
+  const endTimeRef = useRef<HTMLInputElement>(null);
   const [priority, setPriority] = useState<number>(editingTask?.priority ?? 2);
   const [shareWithPartner, setShareWithPartner] = useState<boolean>(
     editingTask
@@ -138,9 +158,109 @@ function PartnerQuickCreateSheetInner({
     );
   }
 
+  function handleStartChange(nextStart: string) {
+    setEndTimeError(null);
+    if (!nextStart) {
+      setScheduledStart("");
+      setScheduledEnd("");
+      setClampedHint(null);
+      return;
+    }
+    const { time: nextEnd, clamped } = recomputeClockEndForStartChange(
+      scheduledStart,
+      scheduledEnd,
+      nextStart,
+      estimatedDuration
+    );
+    setScheduledStart(nextStart);
+    setScheduledEnd(nextEnd);
+    setClampedHint(clamped ? "End capped at 23:59 for the same day." : null);
+  }
+
+  function handleEndChange(nextEnd: string) {
+    setScheduledEnd(nextEnd);
+    setClampedHint(null);
+    if (!nextEnd || !scheduledStart) {
+      setEndTimeError(null);
+      return;
+    }
+    const diff = diffClockMinutes(scheduledStart, nextEnd);
+    if (diff === null) {
+      setEndTimeError(null);
+      return;
+    }
+    if (diff < 0) {
+      setEndTimeError("End time cannot be before start time.");
+      return;
+    }
+    setEndTimeError(null);
+    setEstimatedDuration(diff > 0 ? diff : null);
+  }
+
+  function handleEndBlur() {
+    if (!scheduledStart || !scheduledEnd) return;
+    const clampedEnd = ensureClockEndNotBeforeStart(scheduledStart, scheduledEnd);
+    if (clampedEnd !== scheduledEnd) {
+      setScheduledEnd(clampedEnd);
+      setEstimatedDuration(null);
+      setEndTimeError(null);
+    }
+  }
+
+  function handleDurationPreset(minutes: number) {
+    setEstimatedDuration(minutes);
+    setEndTimeError(null);
+    if (scheduledStart) {
+      const { time, clamped } = addMinutesToClockTime(scheduledStart, minutes);
+      setScheduledEnd(time);
+      setClampedHint(clamped ? "End capped at 23:59 for the same day." : null);
+    } else {
+      setClampedHint(null);
+    }
+  }
+
+  function handleCustomDuration() {
+    setEndTimeError(null);
+    setClampedHint(null);
+    endTimeRef.current?.focus();
+  }
+
+  const slotDiffMinutes =
+    scheduledStart && scheduledEnd
+      ? diffClockMinutes(scheduledStart, scheduledEnd)
+      : null;
+  const activePreset = matchDurationPreset(estimatedDuration);
+  const isCustomDuration =
+    (estimatedDuration !== null && activePreset === "custom") ||
+    (slotDiffMinutes !== null && slotDiffMinutes === 0);
+  const durationSummary =
+    estimatedDuration !== null
+      ? activePreset !== "custom"
+        ? formatDurationLabel(estimatedDuration)
+        : `${formatDurationLabel(estimatedDuration)} · Custom`
+      : slotDiffMinutes === 0
+        ? "0 min (Custom)"
+        : null;
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim() || submitting) return;
+
+    if (kind === "todo" && scheduledStart && scheduledEnd) {
+      const diff = diffClockMinutes(scheduledStart, scheduledEnd);
+      if (diff !== null && diff < 0) {
+        setScheduledEnd(scheduledStart);
+        setEndTimeError("End time was adjusted to match start time. Review and save.");
+        endTimeRef.current?.focus();
+        return;
+      }
+    }
+
+    const safeEnd =
+      scheduledStart && scheduledEnd
+        ? ensureClockEndNotBeforeStart(scheduledStart, scheduledEnd)
+        : scheduledEnd || null;
+
     setSubmitting(true);
     try {
       if (editingTask && onUpdateTask) {
@@ -149,7 +269,8 @@ function PartnerQuickCreateSheetInner({
           notes: notes.trim() || null,
           dueDate: dueDate ? new Date(`${dueDate}T12:00:00.000Z`).toISOString() : null,
           scheduledStart: scheduledStart || null,
-          scheduledEnd: scheduledEnd || null,
+          scheduledEnd: safeEnd,
+          estimatedDuration: estimatedDuration ?? null,
           priority,
           shareWithPartner,
         });
@@ -179,7 +300,8 @@ function PartnerQuickCreateSheetInner({
           notes: notes.trim() || undefined,
           dueDate: dueDate ? new Date(`${dueDate}T12:00:00.000Z`).toISOString() : null,
           scheduledStart: scheduledStart || null,
-          scheduledEnd: scheduledEnd || null,
+          scheduledEnd: safeEnd,
+          estimatedDuration: estimatedDuration ?? null,
           priority,
           shareWithPartner,
         });
@@ -348,29 +470,61 @@ function PartnerQuickCreateSheetInner({
               </div>
 
               {/* Optional clock slot for Calendar timeline */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1 mb-1">
-                    <Clock className="h-3 w-3" /> Start Time (optional)
-                  </label>
-                  <input
-                    type="time"
-                    value={scheduledStart}
-                    onChange={(e) => setScheduledStart(e.target.value)}
-                    className="w-full rounded-xl bg-background/70 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-foreground/20"
-                  />
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1 mb-1">
+                      <Clock className="h-3 w-3" /> Start Time (optional)
+                    </label>
+                    <input
+                      type="time"
+                      value={scheduledStart}
+                      onChange={(e) => handleStartChange(e.target.value)}
+                      className="w-full rounded-xl bg-background/70 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-foreground/20"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1 block">
+                      End Time
+                    </label>
+                    <input
+                      ref={endTimeRef}
+                      type="time"
+                      min={scheduledStart || undefined}
+                      value={scheduledEnd}
+                      onChange={(e) => handleEndChange(e.target.value)}
+                      onBlur={handleEndBlur}
+                      disabled={!scheduledStart}
+                      aria-invalid={endTimeError ? true : undefined}
+                      className={cn(
+                        "w-full rounded-xl bg-background/70 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-foreground/20 disabled:opacity-50",
+                        endTimeError && "ring-2 ring-destructive"
+                      )}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1 block">
-                    End Time
-                  </label>
-                  <input
-                    type="time"
-                    value={scheduledEnd}
-                    onChange={(e) => setScheduledEnd(e.target.value)}
-                    className="w-full rounded-xl bg-background/70 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-foreground/20"
-                  />
-                </div>
+                {endTimeError && (
+                  <p className="text-xs text-destructive" role="alert">
+                    {endTimeError}
+                  </p>
+                )}
+                {clampedHint && (
+                  <p className="text-[11px] text-muted-foreground">{clampedHint}</p>
+                )}
+                <DurationPresetPicker
+                  label="Duration"
+                  rounded="full"
+                  selectedMinutes={activePreset === "custom" ? null : activePreset}
+                  isCustomActive={isCustomDuration}
+                  summaryText={durationSummary}
+                  onSelectPreset={handleDurationPreset}
+                  onSelectCustom={scheduledStart ? handleCustomDuration : undefined}
+                  allowDeselect
+                  onDeselect={() => {
+                    setEstimatedDuration(null);
+                    setClampedHint(null);
+                  }}
+                />
               </div>
 
               {/* Priority pills */}

@@ -42,6 +42,8 @@ export function EditTaskDialog({
         title: data.title,
         notes: data.notes ?? null,
         dueDate: data.dueDate ? new Date(data.dueDate).toISOString() : null,
+        scheduledStart: data.scheduledStart ?? null,
+        scheduledEnd: data.scheduledEnd ?? null,
         priority: data.priority,
         courseId: data.courseId || null,
         projectId: data.projectId || null,
@@ -64,7 +66,7 @@ export function EditTaskDialog({
           <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
         </DialogTrigger>
       )}
-      <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-md">
+      <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-md max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="font-serif text-xl">Edit Task</DialogTitle>
         </DialogHeader>

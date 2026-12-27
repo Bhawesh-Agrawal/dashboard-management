@@ -41,6 +41,8 @@ export async function createTask(data: {
   title: string;
   notes?: string;
   dueDate?: string;
+  scheduledStart?: string | null;
+  scheduledEnd?: string | null;
   priority?: number;
   courseId?: string;
   projectId?: string;
@@ -65,6 +67,8 @@ export async function createTask(data: {
       title: data.title,
       notes: data.notes,
       dueDate: data.dueDate ? new Date(data.dueDate) : null,
+      scheduledStart: data.scheduledStart ?? null,
+      scheduledEnd: data.scheduledEnd ?? null,
       priority: data.priority ?? 2,
       courseId: data.courseId || null,
       projectId: data.projectId || null,
@@ -90,6 +94,8 @@ export async function updateTask(
     title?: string;
     notes?: string;
     dueDate?: string | null;
+    scheduledStart?: string | null;
+    scheduledEnd?: string | null;
     priority?: number;
     status?: "open" | "done";
     courseId?: string | null;
@@ -133,6 +139,8 @@ export async function updateTask(
       domainId,
       starred: data.starred,
       estimatedDuration: data.estimatedDuration,
+      scheduledStart: data.scheduledStart,
+      scheduledEnd: data.scheduledEnd,
       ...completedAtUpdate,
       dueDate: data.dueDate === null ? null : data.dueDate ? new Date(data.dueDate) : undefined,
     },

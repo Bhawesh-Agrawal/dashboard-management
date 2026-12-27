@@ -292,6 +292,8 @@ export interface CreateTaskInput {
   title: string;
   notes?: string;
   dueDate?: string;
+  scheduledStart?: string | null;
+  scheduledEnd?: string | null;
   priority?: number;
   courseId?: string;
   projectId?: string;
@@ -323,6 +325,8 @@ export async function createTask(data: CreateTaskInput): Promise<string> {
     title: data.title,
     notes: data.notes ?? null,
     dueDate: data.dueDate ?? null,
+    scheduledStart: data.scheduledStart ?? null,
+    scheduledEnd: data.scheduledEnd ?? null,
     priority: data.priority ?? 2,
     status: "open",
     courseId: data.courseId ?? null,

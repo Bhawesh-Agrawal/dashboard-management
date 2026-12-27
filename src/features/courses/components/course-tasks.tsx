@@ -60,7 +60,10 @@ function AddTaskForm({
         title: data.title,
         courseId,
         dueDate: data.dueDate,
+        scheduledStart: data.scheduledStart ?? null,
+        scheduledEnd: data.scheduledEnd ?? null,
         priority: data.priority,
+        estimatedDuration: data.estimatedDuration,
       });
       onDone();
     } catch (err) {

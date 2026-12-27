@@ -147,6 +147,8 @@ export function FabCluster() {
         title: data.title,
         notes: data.notes,
         dueDate: data.dueDate ? new Date(data.dueDate).toISOString() : undefined,
+        scheduledStart: data.scheduledStart ?? null,
+        scheduledEnd: data.scheduledEnd ?? null,
         priority: data.priority,
         courseId: data.courseId || undefined,
         projectId: data.projectId || undefined,
@@ -308,7 +310,7 @@ export function FabCluster() {
 
       {/* 1. Dedicated Add Task Popup */}
       <Dialog open={taskOpen} onOpenChange={setTaskOpen}>
-        <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-md">
+        <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-md max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="font-serif text-xl">Add Task</DialogTitle>
           </DialogHeader>

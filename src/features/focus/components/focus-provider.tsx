@@ -33,8 +33,43 @@ import {
   resumeFocusSessionAction,
   startFocusSessionAction,
 } from "../lib/actions";
+import { syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 
 const STORAGE_KEY = "codexdash_active_focus_v1";
+const CLOSED_IDS_STORAGE_KEY = "codexdash_closed_focus_ids_v1";
+const CLOSED_ID_TTL_MS = 15 * 60 * 1000;
+
+function readRecentlyClosedIds(): Map<string, number> {
+  const map = new Map<string, number>();
+  if (typeof window === "undefined") return map;
+  try {
+    const raw = window.localStorage.getItem(CLOSED_IDS_STORAGE_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    const now = Date.now();
+    for (const [id, closedAt] of Object.entries(parsed)) {
+      if (typeof closedAt === "number" && now - closedAt < CLOSED_ID_TTL_MS) {
+        map.set(id, closedAt);
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return map;
+}
+
+function recordClosedSessionId(id: string) {
+  if (typeof window === "undefined") return;
+  try {
+    const map = readRecentlyClosedIds();
+    map.set(id, Date.now());
+    const obj: Record<string, number> = {};
+    for (const [k, v] of map.entries()) obj[k] = v;
+    window.localStorage.setItem(CLOSED_IDS_STORAGE_KEY, JSON.stringify(obj));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export interface StartFocusInput {
   mode: FocusModeValue;
@@ -125,6 +160,7 @@ function writeStoredTimer(state: ActiveFocusTimerState | null) {
 export function FocusProvider({ children }: { children: React.ReactNode }) {
   const [activeTimer, setActiveTimer] = useState<ActiveFocusTimerState | null>(null);
   const activeTimerRef = useRef<ActiveFocusTimerState | null>(null);
+  const syncEpochRef = useRef<number>(0);
   const startInFlightRef = useRef<{
     clientRequestId: string;
     promise: Promise<string | null>;
@@ -190,6 +226,11 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
 
   const hydrateFromServer = useCallback(
     (serverActive: ActiveFocusTimerState | null) => {
+      // Never resurrect a session that was just completed/cancelled locally while Dexie catches up
+      if (serverActive?.sessionId && readRecentlyClosedIds().has(serverActive.sessionId)) {
+        return;
+      }
+
       const prev = activeTimerRef.current;
       if (!prev) {
         if (serverActive) {
@@ -296,6 +337,7 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
                 ? { ...curr, sessionId: res.id, title: res.title }
                 : curr
             );
+            syncDexieAfterServerAction();
             return res.id;
           }
           toast.error(res.error);
@@ -382,8 +424,10 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
     if (!activeTimer?.sessionId) return;
     const syncNow = async () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const epochAtStart = syncEpochRef.current;
       try {
         const res = await getActiveFocusSessionAction();
+        if (syncEpochRef.current !== epochAtStart) return;
         if (res.ok) hydrateFromServer(res.activeSession);
       } catch {
         // Offline or transient network error — keep local timer running untouched
@@ -414,7 +458,7 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
   const completeTimer = useCallback(
     async (opts?: { focusRating?: number | null; notes?: string | null }) => {
       const now = Date.now();
-      const current = activeTimer;
+      const current = activeTimerRef.current;
       if (!current) return { ok: false, durationMinutes: 0 };
 
       const snap = computeTimerSnapshot(current, now);
@@ -423,6 +467,9 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
 
       let sessionId = current.sessionId;
       try {
+        if (!sessionId) {
+          sessionId = await resolveSessionId(current);
+        }
         if (!sessionId) {
           const started = await startFocusSessionAction({
             mode: current.mode,
@@ -462,7 +509,11 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
           return { ok: false, durationMinutes };
         }
 
+        syncEpochRef.current += 1;
+        recordClosedSessionId(sessionId);
+        activeTimerRef.current = null;
         setAndPersist(() => null);
+        syncDexieAfterServerAction();
         router.refresh();
         return { ok: true, durationMinutes };
       } catch (err) {
@@ -474,28 +525,33 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, durationMinutes };
       }
     },
-    [activeTimer, router, setAndPersist]
+    [resolveSessionId, router, setAndPersist]
   );
 
   const discardTimer = useCallback(async () => {
     const now = Date.now();
-    const current = activeTimer;
+    const current = activeTimerRef.current;
     if (!current) return;
     const snap = computeTimerSnapshot(current, now);
-    if (current.sessionId) {
+    const sessionId = current.sessionId ?? (await resolveSessionId(current));
+    if (sessionId) {
       try {
         await cancelFocusSessionAction({
-          id: current.sessionId,
+          id: sessionId,
           durationSeconds: snap.totalWorkSeconds,
         });
+        recordClosedSessionId(sessionId);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Could not cancel session on server");
         return;
       }
     }
+    syncEpochRef.current += 1;
+    activeTimerRef.current = null;
     setAndPersist(() => null);
+    syncDexieAfterServerAction();
     router.refresh();
-  }, [activeTimer, router, setAndPersist]);
+  }, [resolveSessionId, router, setAndPersist]);
 
   const value = useMemo<FocusTimerContextValue>(
     () => ({

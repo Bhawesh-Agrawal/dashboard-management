@@ -369,9 +369,15 @@ export async function completeFocusSessionAction(
 
     const existing = await prisma.focusSession.findFirst({
       where: { id: input.id, userId },
-      select: { id: true },
+      select: { id: true, status: true },
     });
     if (!existing) return { ok: false, error: "Session not found" };
+    if (existing.status === "completed") {
+      return { ok: true };
+    }
+    if (existing.status === "cancelled") {
+      return { ok: false, error: "Session was already cancelled" };
+    }
 
     await prisma.focusSession.update({
       where: { id: existing.id },
@@ -405,9 +411,14 @@ export async function cancelFocusSessionAction(input: {
     const userId = await getCurrentUserId();
     const existing = await prisma.focusSession.findFirst({
       where: { id: input.id, userId },
-      select: { id: true },
+      select: { id: true, status: true },
     });
     if (!existing) return { ok: false };
+
+    // Never overwrite an already-completed or already-cancelled session (e.g. from a stale timer)
+    if (existing.status !== "active" && existing.status !== "paused") {
+      return { ok: true };
+    }
 
     await prisma.focusSession.update({
       where: { id: existing.id },
@@ -493,30 +504,62 @@ export async function logManualFocusSessionAction(
   }
 }
 
-export async function updateFocusSessionAction(input: {
-  id: string;
-  notes: string | null;
-  focusRating: number | null;
-}): Promise<{ ok: boolean }> {
+const UpdateFocusSessionSchema = z.object({
+  id: z.string().min(1),
+  notes: z.string().max(2000).nullable(),
+  focusRating: z.number().int().min(1).max(5).nullable(),
+  status: z.enum(["completed", "cancelled"]).optional(),
+  durationMinutes: z.number().int().min(1).max(1440).optional(),
+});
+
+export async function updateFocusSessionAction(
+  rawInput: z.infer<typeof UpdateFocusSessionSchema>
+): Promise<{ ok: boolean; error?: string }> {
   try {
     const userId = await getCurrentUserId();
+    const input = UpdateFocusSessionSchema.parse(rawInput);
     const existing = await prisma.focusSession.findFirst({
       where: { id: input.id, userId },
-      select: { id: true },
+      select: { id: true, status: true, durationSeconds: true },
     });
-    if (!existing) return { ok: false };
+    if (!existing) return { ok: false, error: "Session not found" };
+
+    const data: {
+      notes: string | null;
+      focusRating: number | null;
+      status?: "completed" | "cancelled";
+      durationSeconds?: number;
+    } = {
+      notes: input.notes?.trim() || null,
+      focusRating: input.focusRating,
+    };
+
+    const statusChanged =
+      input.status !== undefined && input.status !== existing.status;
+    if (input.status !== undefined) {
+      data.status = input.status;
+    }
+
+    const durationChanged = input.durationMinutes !== undefined;
+    if (input.durationMinutes !== undefined) {
+      data.durationSeconds = input.durationMinutes * 60;
+    }
 
     await prisma.focusSession.update({
       where: { id: existing.id },
-      data: {
-        notes: input.notes?.trim() || null,
-        focusRating: input.focusRating,
-      },
+      data,
     });
+
+    if (statusChanged || durationChanged) {
+      invalidateActivityStreakCache(userId);
+    }
     revalidateFocusViews();
     return { ok: true };
-  } catch {
-    return { ok: false };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to update session",
+    };
   }
 }
 

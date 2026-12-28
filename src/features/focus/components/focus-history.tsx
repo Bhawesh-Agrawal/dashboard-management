@@ -26,6 +26,7 @@ import {
   logManualFocusSessionAction,
   updateFocusSessionAction,
 } from "../lib/actions";
+import { syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
 
 interface FocusHistoryProps {
   sessions: FocusSessionRecord[];
@@ -48,6 +49,8 @@ export function FocusHistory({ sessions, targets, todayStr }: FocusHistoryProps)
   const [courseFilter, setCourseFilter] = useState<string>("all");
   const [logOpen, setLogOpen] = useState(false);
   const [editItem, setEditItem] = useState<FocusSessionRecord | null>(null);
+  const [editStatus, setEditStatus] = useState<"completed" | "cancelled">("completed");
+  const [editMinutes, setEditMinutes] = useState<number>(25);
   const [editNotes, setEditNotes] = useState("");
   const [editRating, setEditRating] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -79,6 +82,8 @@ export function FocusHistory({ sessions, targets, todayStr }: FocusHistoryProps)
 
   function openEdit(item: FocusSessionRecord) {
     setEditItem(item);
+    setEditStatus(item.status === "cancelled" ? "cancelled" : "completed");
+    setEditMinutes(Math.max(1, Math.round(item.durationSeconds / 60)));
     setEditNotes(item.notes ?? "");
     setEditRating(item.focusRating);
   }
@@ -91,13 +96,16 @@ export function FocusHistory({ sessions, targets, todayStr }: FocusHistoryProps)
           id: editItem.id,
           notes: editNotes,
           focusRating: editRating,
+          status: editStatus,
+          durationMinutes: Math.max(1, Math.min(1440, Math.round(Number(editMinutes) || 1))),
         });
         if (res.ok) {
           toast.success("Session updated");
           setEditItem(null);
+          syncDexieAfterServerAction();
           router.refresh();
         } else {
-          toast.error("Failed to update session");
+          toast.error(res.error || "Failed to update session");
         }
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Failed to update session");
@@ -113,6 +121,7 @@ export function FocusHistory({ sessions, targets, todayStr }: FocusHistoryProps)
         const res = await deleteFocusSessionAction(id);
         if (res.ok) {
           toast.success("Session removed");
+          syncDexieAfterServerAction();
           router.refresh();
         } else {
           toast.error("Failed to remove session");
@@ -150,6 +159,7 @@ export function FocusHistory({ sessions, targets, todayStr }: FocusHistoryProps)
           setLogOpen(false);
           setMTitle("");
           setMNotes("");
+          syncDexieAfterServerAction();
           router.refresh();
         } else {
           toast.error(res.error || "Failed to log session");
@@ -520,6 +530,38 @@ export function FocusHistory({ sessions, targets, todayStr }: FocusHistoryProps)
             <DialogDescription>{editItem?.title}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-xs text-muted-foreground block mb-1">
+                  Status
+                </label>
+                <select
+                  aria-label="Session status"
+                  value={editStatus}
+                  onChange={(e) =>
+                    setEditStatus(e.target.value as "completed" | "cancelled")
+                  }
+                  className="w-full min-h-[44px] rounded-lg border border-input bg-background px-2.5 text-sm"
+                >
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-muted-foreground block mb-1">
+                  Duration (min)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  aria-label="Session duration in minutes"
+                  value={editMinutes}
+                  onChange={(e) => setEditMinutes(Number(e.target.value))}
+                  className="w-full min-h-[44px] rounded-lg border border-input bg-background px-2.5 text-sm font-mono"
+                />
+              </div>
+            </div>
             <div>
               <label className="text-xs text-muted-foreground block mb-1">
                 Focus Rating

@@ -40,6 +40,7 @@ export function PdfCraftHost({ visible }: { visible: boolean }) {
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
+  const [useCpuFallback, setUseCpuFallback] = useState(false);
   const [loadingTabId, setLoadingTabId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,14 +61,32 @@ export function PdfCraftHost({ visible }: { visible: boolean }) {
     activeTabIdRef.current = activeTabId;
   }, [activeTabId]);
 
-  const { iframeSrc, expectedOrigin } = useMemo(
-    () =>
-      parsePdfCraftBridgeUrl(
-        process.env.NEXT_PUBLIC_PDFCRAFT_URL,
-        typeof window !== "undefined" ? window.location.origin : "http://localhost"
-      ),
-    []
-  );
+  const { iframeSrc, expectedOrigin } = useMemo(() => {
+    const parsed = parsePdfCraftBridgeUrl(
+      process.env.NEXT_PUBLIC_PDFCRAFT_URL,
+      typeof window !== "undefined" ? window.location.origin : "http://localhost"
+    );
+    if (!useCpuFallback) return parsed;
+    const cpuUrl = new URL(parsed.iframeSrc);
+    cpuUrl.searchParams.set("cpu", "1");
+    return {
+      ...parsed,
+      iframeSrc: cpuUrl.toString(),
+    };
+  }, [useCpuFallback]);
+
+  // Never spin forever on "Starting PdfCraft workbench..." if WebGL/WASM stalls
+  useEffect(() => {
+    if (!visible || ready || error) return;
+    const timer = window.setTimeout(() => {
+      if (!readyRef.current) {
+        setError(
+          "PdfCraft is taking too long to start (often WebGL/GPU disabled or slow WASM load). Try CPU mode or switch to the offline Built-in viewer."
+        );
+      }
+    }, 25_000);
+    return () => window.clearTimeout(timer);
+  }, [visible, ready, error, useCpuFallback]);
 
   const postOpenToIframe = useCallback(
     (payload: PendingOpen) => {
@@ -246,7 +265,14 @@ export function PdfCraftHost({ visible }: { visible: boolean }) {
           shouldRevoke = false;
         }
 
-        const res = await fetch(fetchUrl);
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
+        let res: Response;
+        try {
+          res = await fetch(fetchUrl, { signal: controller.signal });
+        } finally {
+          window.clearTimeout(timeoutId);
+        }
         if (shouldRevoke && blobUrl) {
           URL.revokeObjectURL(blobUrl);
         }
@@ -257,6 +283,29 @@ export function PdfCraftHost({ visible }: { visible: boolean }) {
         }
 
         const bytes = await res.arrayBuffer();
+
+        // Auto-cache fetched PDF bytes so future opens work instantaneously & offline
+        if (
+          !shouldRevoke &&
+          typeof window !== "undefined" &&
+          "caches" in window &&
+          bytes.byteLength > 0
+        ) {
+          void caches
+            .open(PINNED_DOCUMENTS_CACHE)
+            .then((cache) =>
+              cache.put(
+                getOfflineDocCacheKey(tab.id),
+                new Response(
+                  new Blob([bytes.slice(0)], { type: "application/pdf" }),
+                  { headers: { "Content-Type": "application/pdf" } }
+                )
+              )
+            )
+            .catch(() => {
+              // Non-fatal caching failure
+            });
+        }
         let filename = tabIdToFilenameRef.current.get(tab.id);
         if (!filename) {
           filename = buildUniquePdfFilename(
@@ -332,6 +381,18 @@ export function PdfCraftHost({ visible }: { visible: boolean }) {
               <RefreshCw className="h-3 w-3" />
               Retry
             </button>
+            {!ready && !useCpuFallback && (
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setUseCpuFallback(true);
+                }}
+                className="rounded border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+              >
+                Try CPU mode
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setEnginePreference("builtin")}

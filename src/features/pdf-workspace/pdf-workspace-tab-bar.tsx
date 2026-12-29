@@ -1,10 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { FileText, LayoutGrid, Loader2, X } from "lucide-react";
+import { ExternalLink, FileText, LayoutGrid, Loader2, X } from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { getPdfViewUrl } from "@/features/notes/lib/actions";
 import { usePdfWorkspace } from "./pdf-workspace-provider";
-import { getAppTabLabel } from "./types";
+import { buildPdfCraftDesktopUrl, getAppTabLabel } from "./types";
 
 export function PdfWorkspaceTabBar() {
   const pathname = usePathname();
@@ -21,10 +24,46 @@ export function PdfWorkspaceTabBar() {
     closePdfTab,
     setEnginePreference,
   } = usePdfWorkspace();
+  const [openingDesktop, setOpeningDesktop] = useState(false);
 
   if (!isDesktopWorkspace || tabs.length === 0) {
     return null;
   }
+
+  const activeTab = activeTabId ? tabs.find((t) => t.id === activeTabId) ?? null : null;
+
+  const handleOpenInDesktopApp = async () => {
+    if (!activeTab || openingDesktop) return;
+    setOpeningDesktop(true);
+    try {
+      const res = await getPdfViewUrl(
+        activeTab.noteId,
+        activeTab.attachmentId,
+        activeTab.s3Key
+      );
+      if (!res.ok) {
+        toast.error(res.error || "Could not get PDF URL for desktop app");
+        return;
+      }
+      const deepLink = buildPdfCraftDesktopUrl(
+        res.data.url,
+        activeTab.fileName || activeTab.title,
+        activeTab.id
+      );
+      const a = document.createElement("a");
+      a.href = deepLink;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      toast.info(
+        "Opening in PdfCraft Desktop… (run scripts/install-pdfcraft-desktop.sh once on your laptop)"
+      );
+    } catch {
+      toast.error("Failed to launch PdfCraft Desktop");
+    } finally {
+      setOpeningDesktop(false);
+    }
+  };
 
   const appLabel = getAppTabLabel(pathname);
   const isAppActive = activeTabId === null;
@@ -220,13 +259,30 @@ export function PdfWorkspaceTabBar() {
         </div>
       )}
 
-      {/* Right-side compact status / engine switcher */}
-      <div className="flex items-center gap-2 self-center shrink-0 pl-2">
+      {/* Right-side compact status / desktop launcher / engine switcher */}
+      <div className="flex items-center gap-1.5 self-center shrink-0 pl-2">
         {anySaving && (
           <span className="text-[11px] text-muted-foreground flex items-center gap-1">
             <Loader2 className="h-3 w-3 animate-spin" />
             Saving
           </span>
+        )}
+
+        {activeTab && (
+          <button
+            type="button"
+            disabled={openingDesktop}
+            onClick={() => void handleOpenInDesktopApp()}
+            title="Open locally in native PdfCraft desktop app (offline, instant)"
+            className="inline-flex items-center gap-1 h-6 px-2 rounded border border-sidebar-border bg-background/70 hover:bg-background text-[11px] font-medium text-muted-foreground hover:text-foreground disabled:opacity-50 transition-colors"
+          >
+            {openingDesktop ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <ExternalLink className="h-3 w-3" />
+            )}
+            <span>Desktop</span>
+          </button>
         )}
 
         {activeTabId !== null && pdfCraftAvailable === true && (
@@ -237,12 +293,12 @@ export function PdfWorkspaceTabBar() {
             }
             title={
               engine === "pdfcraft"
-                ? "Switch to built-in highlighter viewer (for legacy database highlights)"
-                : "Switch to PdfCraft Rust/WASM viewer"
+                ? "Switch to fast offline Built-in viewer (preserves last page & scroll)"
+                : "Switch to PdfCraft Web (WASM editor)"
             }
             className="h-6 px-2 rounded border border-sidebar-border bg-background/70 hover:bg-background text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
           >
-            {engine === "pdfcraft" ? "PdfCraft" : "Built-in"}
+            {engine === "pdfcraft" ? "PdfCraft Web" : "Built-in"}
           </button>
         )}
       </div>

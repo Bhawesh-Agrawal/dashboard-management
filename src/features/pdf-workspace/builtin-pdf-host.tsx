@@ -30,7 +30,12 @@ import {
   saveDocumentOffline,
 } from "@/lib/pdf/offline-cache";
 import { usePdfWorkspace } from "./pdf-workspace-provider";
-import type { PdfTab } from "./types";
+import {
+  readPdfViewState,
+  savePdfViewState,
+  type PdfTab,
+  type PdfViewState,
+} from "./types";
 
 const DesktopPdfHighlighter = dynamic(
   () =>
@@ -55,13 +60,51 @@ function BuiltinPdfTabPanel({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const blobUrlToRevokeRef = useRef<string | null>(null);
+  const restoredScrollRef = useRef(false);
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [initialSaved] = useState<PdfViewState>(() => {
+    if (typeof window === "undefined") {
+      return {
+        page: tab.initialPage ?? 1,
+        scrollTop: 0,
+        zoom: 100,
+        viewMode: "continuous",
+        showSidebar: true,
+        updatedAt: 0,
+      };
+    }
+    return (
+      readPdfViewState(tab.id) ?? {
+        page: tab.initialPage ?? 1,
+        scrollTop: 0,
+        zoom: 100,
+        viewMode: "continuous",
+        showSidebar: true,
+        updatedAt: 0,
+      }
+    );
+  });
+  const savedScrollTopRef = useRef(initialSaved.scrollTop);
+  const latestStateRef = useRef<{
+    page: number;
+    zoom: number;
+    viewMode: "single" | "continuous";
+    showSidebar: boolean;
+  }>({
+    page: initialSaved.page,
+    zoom: initialSaved.zoom,
+    viewMode: initialSaved.viewMode,
+    showSidebar: initialSaved.showSidebar,
+  });
 
   const [pdfDocument, setPdfDocument] = useState<{ numPages: number } | null>(null);
-  const [currentPage, setCurrentPage] = useState(tab.initialPage ?? 1);
+  const [currentPage, setCurrentPage] = useState(initialSaved.page);
   const [totalPages, setTotalPages] = useState(0);
-  const [zoom, setZoom] = useState(100);
-  const [viewMode, setViewMode] = useState<"single" | "continuous">("continuous");
-  const [showSidebar, setShowSidebar] = useState(true);
+  const [zoom, setZoom] = useState(initialSaved.zoom);
+  const [viewMode, setViewMode] = useState<"single" | "continuous">(
+    initialSaved.viewMode
+  );
+  const [showSidebar, setShowSidebar] = useState(initialSaved.showSidebar);
   const [showSearch, setShowSearch] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [showAnnotationSidebar, setShowAnnotationSidebar] = useState(false);
@@ -80,16 +123,88 @@ function BuiltinPdfTabPanel({
   );
 
   // Clean up any object URL created for offline playback when unmounted (LRU eviction / tab close)
+  const persistViewState = useCallback(
+    (scrollTopOverride?: number) => {
+      const scrollTop =
+        scrollTopOverride ??
+        containerRef.current?.scrollTop ??
+        savedScrollTopRef.current ??
+        0;
+      savePdfViewState(tab.id, {
+        page: latestStateRef.current.page,
+        scrollTop,
+        zoom: latestStateRef.current.zoom,
+        viewMode: latestStateRef.current.viewMode,
+        showSidebar: latestStateRef.current.showSidebar,
+        updatedAt: Date.now(),
+      });
+    },
+    [tab.id]
+  );
+
   useEffect(() => {
+    latestStateRef.current = {
+      page: currentPage,
+      zoom,
+      viewMode,
+      showSidebar,
+    };
+    if (restoredScrollRef.current) {
+      persistViewState();
+    }
+  }, [currentPage, zoom, viewMode, showSidebar, persistViewState]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        persistViewState();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (scrollSaveTimerRef.current) {
+        clearTimeout(scrollSaveTimerRef.current);
+      }
+      persistViewState();
       if (blobUrlToRevokeRef.current) {
         URL.revokeObjectURL(blobUrlToRevokeRef.current);
         blobUrlToRevokeRef.current = null;
       }
     };
-  }, []);
+  }, [persistViewState]);
 
-  // Load offline status + PDF URL once on mount
+  // Restore last scroll position once the PDF finishes laying out
+  useEffect(() => {
+    if (!pdfDocument || !visible || restoredScrollRef.current) return;
+    const targetScroll = savedScrollTopRef.current ?? 0;
+    if (targetScroll <= 0) {
+      restoredScrollRef.current = true;
+      return;
+    }
+
+    let attempts = 0;
+    let rafId = 0;
+    const tryRestore = () => {
+      const el = containerRef.current;
+      if (!el) return;
+      const maxScroll = el.scrollHeight - el.clientHeight;
+      if (maxScroll >= targetScroll || attempts >= 25) {
+        el.scrollTop = Math.min(targetScroll, Math.max(0, maxScroll));
+        restoredScrollRef.current = true;
+        return;
+      }
+      attempts += 1;
+      rafId = window.requestAnimationFrame(tryRestore);
+    };
+    const timer = window.setTimeout(tryRestore, 120);
+    return () => {
+      window.clearTimeout(timer);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [pdfDocument, visible]);
+
+  // Load offline status + PDF URL once on mount (auto-caches opened PDFs for true offline reading)
   const loadUrl = useCallback(async () => {
     setError(null);
     setIsLoading(true);
@@ -107,11 +222,21 @@ function BuiltinPdfTabPanel({
       return;
     }
 
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setError("You're offline and this PDF hasn't been cached on this laptop yet.");
+      setIsLoading(false);
+      return;
+    }
+
     try {
       const result = await getPdfViewUrl(tab.noteId, tab.attachmentId, tab.s3Key);
       if (result.ok) {
         setViewUrl(result.data.url);
         setIsOfflineCopy(false);
+        // Auto-cache in the background so every future open is instant & works offline
+        void saveDocumentOffline(tab.id, result.data.url).then((saved) => {
+          if (saved.ok) setIsOfflineSaved(true);
+        });
       } else {
         setError(result.error || "Files unavailable, storage is offline");
       }
@@ -376,6 +501,16 @@ function BuiltinPdfTabPanel({
 
         <div
           ref={containerRef}
+          onScroll={(e) => {
+            if (!restoredScrollRef.current) return;
+            const nextScrollTop = e.currentTarget.scrollTop;
+            if (scrollSaveTimerRef.current) {
+              clearTimeout(scrollSaveTimerRef.current);
+            }
+            scrollSaveTimerRef.current = setTimeout(() => {
+              persistViewState(nextScrollTop);
+            }, 250);
+          }}
           className="flex-1 relative overflow-auto bg-muted/30"
         >
           {isLoading && (

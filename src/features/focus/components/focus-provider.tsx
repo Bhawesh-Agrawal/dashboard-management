@@ -25,15 +25,39 @@ import {
   type FocusSettingsData,
   type FocusTargetTypeValue,
 } from "../lib/timer-math";
-import {
-  cancelFocusSessionAction,
-  completeFocusSessionAction,
-  getActiveFocusSessionAction,
-  pauseFocusSessionAction,
-  resumeFocusSessionAction,
-  startFocusSessionAction,
-} from "../lib/actions";
 import { syncDexieAfterServerAction } from "@/lib/sync/local-mutations";
+
+async function postFocusApi<T>(payload: Record<string, unknown>): Promise<T> {
+  const res = await fetch("/api/focus/session", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const json = (await res.json().catch(() => null)) as T | null;
+  if (!json) {
+    throw new Error(`Focus request failed (${res.status})`);
+  }
+  return json;
+}
+
+async function fetchActiveFocusApi(): Promise<{
+  ok: boolean;
+  activeSession: ActiveFocusTimerState | null;
+}> {
+  const res = await fetch("/api/focus/active", {
+    method: "GET",
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    return { ok: false, activeSession: null };
+  }
+  return (await res.json()) as {
+    ok: boolean;
+    activeSession: ActiveFocusTimerState | null;
+  };
+}
 
 const STORAGE_KEY = "codexdash_active_focus_v1";
 const CLOSED_IDS_STORAGE_KEY = "codexdash_closed_focus_ids_v1";
@@ -313,7 +337,10 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
       activeTimerRef.current = optimistic;
       setAndPersist(() => optimistic);
 
-      const startPromise = startFocusSessionAction({
+      const startPromise = postFocusApi<
+        { ok: true; id: string; title: string } | { ok: false; error: string }
+      >({
+        action: "start",
         mode: input.mode,
         targetType: input.targetType,
         title: input.title,
@@ -382,7 +409,8 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
     const targetId = await resolveSessionId(prev);
     if (targetId) {
       try {
-        await pauseFocusSessionAction({
+        await postFocusApi({
+          action: "pause",
           id: targetId,
           pausedAtMs: now,
           pausedSeconds: pausedTotalSec,
@@ -409,7 +437,8 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
     const targetId = await resolveSessionId(prev);
     if (targetId) {
       try {
-        await resumeFocusSessionAction({
+        await postFocusApi({
+          action: "resume",
           id: targetId,
           pausedSeconds: pausedTotalSec,
         });
@@ -426,7 +455,7 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       const epochAtStart = syncEpochRef.current;
       try {
-        const res = await getActiveFocusSessionAction();
+        const res = await fetchActiveFocusApi();
         if (syncEpochRef.current !== epochAtStart) return;
         if (res.ok) hydrateFromServer(res.activeSession);
       } catch {
@@ -471,7 +500,10 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
           sessionId = await resolveSessionId(current);
         }
         if (!sessionId) {
-          const started = await startFocusSessionAction({
+          const started = await postFocusApi<
+            { ok: true; id: string; title: string } | { ok: false; error: string }
+          >({
+            action: "start",
             mode: current.mode,
             targetType: current.targetType,
             title: current.title,
@@ -491,7 +523,8 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
           return { ok: false, durationMinutes };
         }
 
-        const res = await completeFocusSessionAction({
+        const res = await postFocusApi<{ ok: boolean; error?: string }>({
+          action: "complete",
           id: sessionId,
           durationSeconds,
           completedCycles:
@@ -536,7 +569,8 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
     const sessionId = current.sessionId ?? (await resolveSessionId(current));
     if (sessionId) {
       try {
-        await cancelFocusSessionAction({
+        await postFocusApi({
+          action: "cancel",
           id: sessionId,
           durationSeconds: snap.totalWorkSeconds,
         });

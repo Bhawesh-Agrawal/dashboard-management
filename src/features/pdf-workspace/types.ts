@@ -32,8 +32,103 @@ export interface PersistedPdfWorkspaceState {
 }
 
 export const PDF_WORKSPACE_STORAGE_KEY = "acc_pdf_workspace_tabs_v1";
+export const PDF_VIEW_STATE_STORAGE_KEY = "codexdash_pdf_view_state_v1";
 export const MAX_LIVE_BUILTIN_TABS = 4;
 export const DEFAULT_PDFCRAFT_PATH = "/pdfcraft/index.html";
+
+export interface PdfViewState {
+  page: number;
+  scrollTop: number;
+  zoom: number;
+  viewMode: "single" | "continuous";
+  showSidebar: boolean;
+  updatedAt: number;
+}
+
+const MAX_SAVED_VIEW_STATES = 150;
+
+export function readAllPdfViewStates(): Record<string, PdfViewState> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(PDF_VIEW_STATE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    return parsed as Record<string, PdfViewState>;
+  } catch {
+    return {};
+  }
+}
+
+export function readPdfViewState(tabId: string): PdfViewState | null {
+  const all = readAllPdfViewStates();
+  const state = all[tabId];
+  if (!state || typeof state !== "object") return null;
+  if (
+    typeof state.page !== "number" ||
+    typeof state.scrollTop !== "number" ||
+    typeof state.zoom !== "number"
+  ) {
+    return null;
+  }
+  return {
+    page: Math.max(1, Math.round(state.page)),
+    scrollTop: Math.max(0, state.scrollTop),
+    zoom: Math.max(25, Math.min(300, state.zoom)),
+    viewMode: state.viewMode === "single" ? "single" : "continuous",
+    showSidebar: typeof state.showSidebar === "boolean" ? state.showSidebar : true,
+    updatedAt: typeof state.updatedAt === "number" ? state.updatedAt : Date.now(),
+  };
+}
+
+export function savePdfViewState(tabId: string, state: PdfViewState): void {
+  if (typeof window === "undefined" || !tabId) return;
+  try {
+    const all = readAllPdfViewStates();
+    all[tabId] = {
+      ...state,
+      page: Math.max(1, Math.round(state.page)),
+      scrollTop: Math.max(0, Math.round(state.scrollTop)),
+      zoom: Math.max(25, Math.min(300, state.zoom)),
+      updatedAt: Date.now(),
+    };
+
+    const entries = Object.entries(all);
+    if (entries.length > MAX_SAVED_VIEW_STATES) {
+      entries.sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
+      const trimmed: Record<string, PdfViewState> = {};
+      for (const [k, v] of entries.slice(0, MAX_SAVED_VIEW_STATES)) {
+        trimmed[k] = v;
+      }
+      window.localStorage.setItem(PDF_VIEW_STATE_STORAGE_KEY, JSON.stringify(trimmed));
+      return;
+    }
+
+    window.localStorage.setItem(PDF_VIEW_STATE_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore quota / privacy mode errors
+  }
+}
+
+/**
+ * Builds a custom-scheme URL handled by `scripts/install-pdfcraft-desktop.sh`
+ * to download/cache and open the PDF in the native PdfCraft desktop app.
+ */
+export function buildPdfCraftDesktopUrl(
+  pdfUrl: string,
+  title: string,
+  fileId?: string
+): string {
+  const filename = buildUniquePdfFilename(title, []);
+  const params = new URLSearchParams({
+    url: pdfUrl,
+    name: filename,
+  });
+  if (fileId) {
+    params.set("id", fileId);
+  }
+  return `pdfcraft-open://open?${params.toString()}`;
+}
 
 /**
  * Resolves the configured pdfcraft-web entry URL and its expected postMessage origin.

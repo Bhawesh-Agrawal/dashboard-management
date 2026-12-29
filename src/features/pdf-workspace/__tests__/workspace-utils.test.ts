@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPdfCraftDesktopUrl,
   buildUniquePdfFilename,
   getAppTabLabel,
   isValidPdfTab,
@@ -112,6 +113,23 @@ describe("pdf-workspace utils", () => {
       expect(getAppTabLabel("/notes/abc-123")).toBe("Notes");
       expect(getAppTabLabel("/dsa/problems")).toBe("DSA");
       expect(getAppTabLabel("/unknown-route")).toBe("Workspace");
+    });
+  });
+
+  describe("buildPdfCraftDesktopUrl", () => {
+    it("builds a safe pdfcraft-open:// deep link with filename and id", () => {
+      const link = buildPdfCraftDesktopUrl(
+        "https://storage.example.com/doc.pdf?sig=1",
+        "OS: Ch 1 / Notes",
+        "note-42"
+      );
+      expect(link.startsWith("pdfcraft-open://open?")).toBe(true);
+      const parsed = new URL(link);
+      expect(parsed.searchParams.get("url")).toBe(
+        "https://storage.example.com/doc.pdf?sig=1"
+      );
+      expect(parsed.searchParams.get("name")).toBe("OS_ Ch 1 _ Notes.pdf");
+      expect(parsed.searchParams.get("id")).toBe("note-42");
     });
   });
 });

@@ -11,7 +11,7 @@
  * so API responses don't need to be cached in the service worker.
  */
 
-const APP_SHELL_CACHE = "app-shell-v4";
+const APP_SHELL_CACHE = "app-shell-v5";
 const PINNED_DOCUMENTS_CACHE = "pinned-documents-v1";
 
 // App shell files to cache (navigation routes matching src/app/**/page.tsx)
@@ -169,9 +169,9 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // API requests — network only (data is in IndexedDB)
-  // Don't cache API responses since we use local-first reads
-  if (url.pathname.startsWith("/api/")) {
+  // API requests & large PdfCraft WASM bundle — let browser HTTP cache handle directly
+  // (avoids cloning 112MB uncompressed .wasm into Service Worker CacheStorage)
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/pdfcraft/")) {
     return;
   }
 
@@ -185,8 +185,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname.endsWith(".woff") ||
     url.pathname.endsWith(".ttf") ||
     url.pathname.endsWith(".wasm") ||
-    url.pathname.startsWith("/pdfjs/") ||
-    (url.pathname.startsWith("/pdfcraft/") && !url.pathname.endsWith("/index.html") && !url.pathname.includes("/models/"))
+    url.pathname.startsWith("/pdfjs/")
   ) {
     event.respondWith(
       caches.match(request).then((cachedResponse) => {

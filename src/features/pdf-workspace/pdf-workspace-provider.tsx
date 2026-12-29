@@ -83,7 +83,7 @@ export function PdfWorkspaceProvider({
   const [savingTabIds, setSavingTabIds] = useState<Set<string>>(() => new Set());
   const [pdfCraftAvailable, setPdfCraftAvailable] = useState<boolean | null>(null);
   const [enginePreference, setEnginePreferenceState] =
-    useState<PdfWorkspaceEngine>("pdfcraft");
+    useState<PdfWorkspaceEngine>("builtin");
 
   const hydratedRef = useRef(false);
   const probedRef = useRef(false);
